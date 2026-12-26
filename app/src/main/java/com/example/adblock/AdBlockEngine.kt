@@ -188,18 +188,30 @@ class AdBlockEngine(
     }
 
     private fun isEssentialYoutubeOrAuthRequest(host: String, lowerUrl: String): Boolean {
-        if (host.startsWith("suggestqueries") ||
+        // Never block YouTube video/audio streams, player JS/CSS, attestation, or playback APIs
+        if (host.endsWith("googlevideo.com") ||
+            host == "jnn-pa.googleapis.com" ||
+            host == "youtubei.googleapis.com" && !lowerUrl.contains("/ad_break") ||
+            host.startsWith("suggestqueries") ||
             lowerUrl.contains("/complete/search") ||
             lowerUrl.contains("/youtubei/v1/search") ||
             lowerUrl.contains("/youtubei/v1/browse") ||
             lowerUrl.contains("/youtubei/v1/guide") ||
-            lowerUrl.contains("/youtubei/v1/account")
+            lowerUrl.contains("/youtubei/v1/account") ||
+            lowerUrl.contains("/youtubei/v1/next") ||
+            (lowerUrl.contains("/youtubei/v1/player") && !lowerUrl.contains("/ad_break")) ||
+            lowerUrl.contains("/api/stats/playback") ||
+            lowerUrl.contains("/api/stats/watchtime") ||
+            lowerUrl.contains("/api/stats/atr") ||
+            (host.endsWith("youtube.com") && lowerUrl.contains("/s/player/"))
         ) {
             return true
         }
         return host == "i.ytimg.com" ||
             host == "s.ytimg.com" ||
+            host.endsWith(".ytimg.com") ||
             host == "yt3.ggpht.com" ||
+            host.endsWith(".ggpht.com") ||
             host == "yt3.googleusercontent.com" ||
             host == "fonts.googleapis.com" ||
             host == "fonts.gstatic.com" ||

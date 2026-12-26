@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -52,6 +53,7 @@ class MediaPlaybackService : Service() {
     private lateinit var mediaSession: MediaSessionCompat
     private lateinit var notificationManager: NotificationManager
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val httpClient = OkHttpClient.Builder()
@@ -69,6 +71,8 @@ class MediaPlaybackService : Service() {
     private var positionSec: Long = 0L
     private var currentThumbnailUrl: String = ""
     private var currentArtwork: Bitmap? = null
+    @Volatile
+    private var lastExplicitPlayMs: Long = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -78,6 +82,17 @@ class MediaPlaybackService : Service() {
         val powerManager = getSystemService(PowerManager::class.java)
         wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Vortex::MediaWakeLock")
             .apply { setReferenceCounted(false) }
+
+        val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        wifiLock = wifiManager?.createWifiLock(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                @Suppress("DEPRECATION")
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            },
+            "Vortex::MediaWifiLock"
+        )?.apply { setReferenceCounted(false) }
 
         val sessionActivityPi = PendingIntent.getActivity(
             this,
@@ -134,7 +149,14 @@ class MediaPlaybackService : Service() {
                 if (incomingTitle.isNotEmpty()) currentTitle = incomingTitle
                 if (incomingHost.isNotEmpty()) currentHost = incomingHost
                 currentArtist = incomingArtist.ifEmpty { cleanSourceName(currentHost) }
-                isPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, false)
+                val incomingIsPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, false)
+                val now = System.currentTimeMillis()
+                // Ignore transient pause flicker right after the user tapped Play while WebView resumes
+                isPlaying = if (!incomingIsPlaying && (now - lastExplicitPlayMs) < 2200L) {
+                    true
+                } else {
+                    incomingIsPlaying
+                }
                 durationSec = intent.getLongExtra(EXTRA_DURATION_SEC, 0L).coerceAtLeast(0L)
                 positionSec = intent.getLongExtra(EXTRA_POSITION_SEC, 0L).coerceAtLeast(0L)
                 if (durationSec > 0L && positionSec > durationSec) {
@@ -169,9 +191,18 @@ class MediaPlaybackService : Service() {
 
     private fun handleCommand(cmd: String) {
         when (cmd) {
-            "play" -> isPlaying = true
-            "pause" -> isPlaying = false
-            "toggle" -> isPlaying = !isPlaying
+            "play" -> {
+                isPlaying = true
+                lastExplicitPlayMs = System.currentTimeMillis()
+            }
+            "pause" -> {
+                isPlaying = false
+                lastExplicitPlayMs = 0L
+            }
+            "toggle" -> {
+                isPlaying = !isPlaying
+                lastExplicitPlayMs = if (isPlaying) System.currentTimeMillis() else 0L
+            }
             "rew" -> positionSec = (positionSec - 10L).coerceAtLeast(0L)
             "fwd" -> positionSec = if (durationSec > 0L) {
                 (positionSec + 10L).coerceAtMost(durationSec)
@@ -187,11 +218,17 @@ class MediaPlaybackService : Service() {
     private fun updateWakeLock() {
         if (isPlaying) {
             if (wakeLock?.isHeld == false) {
-                runCatching { wakeLock?.acquire(2 * 60 * 60 * 1000L) }
+                runCatching { wakeLock?.acquire(4 * 60 * 60 * 1000L) }
+            }
+            if (wifiLock?.isHeld == false) {
+                runCatching { wifiLock?.acquire() }
             }
         } else {
             if (wakeLock?.isHeld == true) {
                 runCatching { wakeLock?.release() }
+            }
+            if (wifiLock?.isHeld == true) {
+                runCatching { wifiLock?.release() }
             }
         }
     }
@@ -356,6 +393,7 @@ class MediaPlaybackService : Service() {
         isForegroundStarted = false
         artworkJob?.cancel()
         if (wakeLock?.isHeld == true) runCatching { wakeLock?.release() }
+        if (wifiLock?.isHeld == true) runCatching { wifiLock?.release() }
         mediaSession.isActive = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         notificationManager.cancel(NOTIFICATION_ID)
@@ -367,6 +405,7 @@ class MediaPlaybackService : Service() {
         artworkJob?.cancel()
         serviceScope.cancel()
         if (wakeLock?.isHeld == true) runCatching { wakeLock?.release() }
+        if (wifiLock?.isHeld == true) runCatching { wifiLock?.release() }
         mediaSession.release()
         super.onDestroy()
     }

@@ -19,10 +19,15 @@ import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.VolumeOff
+import android.content.Intent
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -70,6 +75,17 @@ fun OfficialYoutubeAppSkipperCard(modifier: Modifier = Modifier) {
     var skippedCount by remember {
         mutableIntStateOf(YoutubeAdSkipAccessibilityService.getSkippedCount(context))
     }
+    var lastStatus by remember {
+        mutableStateOf(YoutubeAdSkipAccessibilityService.getLastStatus(context))
+    }
+    var isBatteryUnrestricted by remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                context.getSystemService(PowerManager::class.java)
+                    ?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+            } else true
+        )
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -78,6 +94,11 @@ fun OfficialYoutubeAppSkipperCard(modifier: Modifier = Modifier) {
                 autoMuteEnabled = YoutubeAdSkipAccessibilityService.isAutoMuteEnabled(context)
                 screenOffHandoffEnabled = YoutubeAdSkipAccessibilityService.isScreenOffHandoffEnabled(context)
                 skippedCount = YoutubeAdSkipAccessibilityService.getSkippedCount(context)
+                lastStatus = YoutubeAdSkipAccessibilityService.getLastStatus(context)
+                isBatteryUnrestricted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    context.getSystemService(PowerManager::class.java)
+                        ?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+                } else true
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -240,6 +261,39 @@ fun OfficialYoutubeAppSkipperCard(modifier: Modifier = Modifier) {
                 Text(
                     text = if (isServiceActive) "Manage in Accessibility Settings" else "Enable for Official YouTube App",
                     style = MaterialTheme.typography.labelLarge
+                )
+            }
+
+            if (!isBatteryUnrestricted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("battery_unrestricted_button")
+                ) {
+                    Text(
+                        text = "Allow Unrestricted Battery (Stops 10s Pause)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = VortexEmber
+                    )
+                }
+            }
+
+            if (lastStatus.isNotBlank()) {
+                Text(
+                    text = "Status: $lastStatus",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = VortexTeal
                 )
             }
 

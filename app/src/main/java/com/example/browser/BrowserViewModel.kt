@@ -35,10 +35,13 @@ import com.example.data.db.VortexDatabase
 import com.example.data.prefs.BrowserSettings
 import com.example.service.MediaControlBus
 import com.example.service.MediaPlaybackService
+import com.example.service.YoutubeHandoffBus
 import com.example.updater.AppUpdateInfo
 import com.example.updater.AppUpdateManager
 import com.example.updater.UpdateDownloadState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -131,6 +134,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _isStandaloneYoutubeMode = MutableStateFlow(false)
     val isStandaloneYoutubeMode: StateFlow<Boolean> = _isStandaloneYoutubeMode.asStateFlow()
 
+    private val _youtubeExtras = MutableStateFlow(YoutubeExtrasState())
+    val youtubeExtras: StateFlow<YoutubeExtrasState> = _youtubeExtras.asStateFlow()
+    private var sleepTimerJob: Job? = null
+
     @Volatile
     private var lastMediaTabId: String? = null
     @Volatile
@@ -159,6 +166,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     "if(window.__vortexMediaControl) window.__vortexMediaControl('$safeAction');",
                     null
                 )
+            }
+        }
+
+        YoutubeHandoffBus.onHandoff = { url, title, artist, startSec ->
+            viewModelScope.launch(Dispatchers.Main) {
+                startYoutubeHandoff(url, title, artist, startSec)
             }
         }
     }
@@ -344,6 +357,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
                 injectShieldScript(view, targetUrl)
+                if (isYoutubeHost(targetUrl)) {
+                    syncYoutubeExtrasToWebView(view)
+                }
                 if (pendingHandoffAutoPlay && isYoutubeHost(targetUrl)) {
                     pendingHandoffAutoPlay = false
                     val seekSec = pendingHandoffStartSec
@@ -803,6 +819,73 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // YouTube Premium-style player extras (client-side inside Vortex)
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 3.0f)
+        _youtubeExtras.update { it.copy(playbackSpeed = clamped) }
+        sendMediaControlCommand("speed:$clamped")
+    }
+
+    fun toggleLoopVideo(enabled: Boolean) {
+        _youtubeExtras.update { it.copy(loopEnabled = enabled) }
+        sendMediaControlCommand(if (enabled) "loop:on" else "loop:off")
+    }
+
+    fun toggleAudioOnlyMode(enabled: Boolean) {
+        _youtubeExtras.update { it.copy(audioOnlyMode = enabled) }
+        sendMediaControlCommand(if (enabled) "audioonly:on" else "audioonly:off")
+    }
+
+    fun setSleepTimerMinutes(minutes: Int) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        if (minutes <= 0) {
+            _youtubeExtras.update { it.copy(sleepTimerMinutes = 0, sleepTimerRemainingSec = 0) }
+            _toastMessage.tryEmit("Sleep timer turned off")
+            return
+        }
+        val totalSec = minutes * 60
+        _youtubeExtras.update {
+            it.copy(sleepTimerMinutes = minutes, sleepTimerRemainingSec = totalSec)
+        }
+        _toastMessage.tryEmit("Sleep timer set for ${minutes} min")
+        sleepTimerJob = viewModelScope.launch {
+            var remaining = totalSec
+            while (remaining > 0) {
+                delay(1000L)
+                remaining--
+                _youtubeExtras.update { it.copy(sleepTimerRemainingSec = remaining) }
+            }
+            sendMediaControlCommand("pause")
+            _youtubeExtras.update { it.copy(sleepTimerMinutes = 0, sleepTimerRemainingSec = 0) }
+            _toastMessage.tryEmit("Sleep timer paused playback")
+        }
+    }
+
+    private fun sendMediaControlCommand(rawAction: String) {
+        val safeAction = rawAction.filter { it.isLetterOrDigit() || it == ':' || it == '.' }
+        val target = lastMediaTabId?.let { webViews[it] } ?: activeWebView()
+        target?.post {
+            target.evaluateJavascript(
+                "if(window.__vortexMediaControl) window.__vortexMediaControl('$safeAction');",
+                null
+            )
+        }
+    }
+
+    private fun syncYoutubeExtrasToWebView(view: WebView?) {
+        val extras = _youtubeExtras.value
+        val speed = extras.playbackSpeed
+        val loopCmd = if (extras.loopEnabled) "loop:on" else "loop:off"
+        val audioCmd = if (extras.audioOnlyMode) "audioonly:on" else "audioonly:off"
+        view?.post {
+            view.evaluateJavascript(
+                "if(window.__vortexMediaControl){window.__vortexMediaControl('speed:$speed');window.__vortexMediaControl('$loopCmd');window.__vortexMediaControl('$audioCmd');}",
+                null
+            )
+        }
+    }
+
     fun setThemeMode(mode: String) {
         viewModelScope.launch { repo.preferences.setThemeMode(mode) }
     }
@@ -931,9 +1014,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         updateTab(tabId) {
             it.copy(url = cleanUrl, title = resolvedTitle, isLoading = true, progress = 15)
         }
+        val existingWv = webViews[tabId]
         val wv = getOrCreateWebView(app, tabId)
         wv.keepAliveInBackground = true
         wv.syncCookiePolicyForUrl(cleanUrl)
+        if (existingWv == null || existingWv.parent == null) {
+            pendingLoadUrls[tabId] = cleanUrl
+        }
         wv.loadUrl(cleanUrl)
     }
 
@@ -1093,6 +1180,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     override fun onCleared() {
+        sleepTimerJob?.cancel()
         flushBlockedCounters()
         MediaControlBus.onCommand = null
         webViews.values.forEach { it.destroy() }

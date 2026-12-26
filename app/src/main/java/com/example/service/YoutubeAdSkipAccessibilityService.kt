@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Rect
 import android.media.AudioManager
 import android.os.Build
 import android.os.PowerManager
@@ -25,13 +26,22 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 /**
+ * Direct in-process bus so screen-off handoff starts loading immediately even on Android ROMs
+ * (Samsung/Xiaomi/Oppo/Android 14+) that defer background Activity starts behind the lock screen.
+ */
+object YoutubeHandoffBus {
+    @Volatile
+    var onHandoff: ((url: String, title: String, artist: String, startSec: Long) -> Unit)? = null
+}
+
+/**
  * Accessibility helper strictly scoped to the official YouTube Android app (`com.google.android.youtube`).
  * 1. Automatically clicks "Skip" / "Skip ad" buttons and optionally mutes media volume during ads.
  * 2. Optional Screen-Off Background Handoff: when the user turns off the screen while actively
  *    watching a video in the official YouTube app, resolves that video & timestamp and opens it
  *    automatically in Vortex's built-in ad-free background player.
  *
- * Screen text is kept strictly in memory only during active playback and never stored or logged.
+ * Screen text is kept strictly in memory only during active playback and never stored remotely or logged.
  */
 class YoutubeAdSkipAccessibilityService : AccessibilityService() {
 
@@ -68,11 +78,14 @@ class YoutubeAdSkipAccessibilityService : AccessibilityService() {
             runCatching {
                 val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    registerReceiver(screenOffReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                    // System broadcasts like ACTION_SCREEN_OFF require RECEIVER_EXPORTED on Android 13+
+                    registerReceiver(screenOffReceiver, filter, Context.RECEIVER_EXPORTED)
                 } else {
                     registerReceiver(screenOffReceiver, filter)
                 }
                 receiverRegistered = true
+            }.onFailure {
+                Log.w(TAG, "Failed registering SCREEN_OFF receiver: ${it.message}")
             }
         }
     }
@@ -95,12 +108,10 @@ class YoutubeAdSkipAccessibilityService : AccessibilityService() {
 
         val root = rootInActiveWindow ?: return
         try {
-            // 1. Capture active video metadata for screen-off background handoff (in memory only)
             if (isScreenOffHandoffEnabled(this)) {
                 captureActiveYoutubePlayback(root, now)
             }
 
-            // 2. Skip ads if Skip button is visible
             val clickedSkip = tryClickSkipButton(root)
             if (clickedSkip) {
                 if (now - lastSkipTimestampMs > 600L) {
@@ -111,7 +122,6 @@ class YoutubeAdSkipAccessibilityService : AccessibilityService() {
                 return
             }
 
-            // 3. Auto-mute unskippable ad if enabled
             if (isAutoMuteEnabled(this)) {
                 val adPlaying = isOfficialYoutubeAdVisible(root)
                 if (adPlaying) {
@@ -128,17 +138,34 @@ class YoutubeAdSkipAccessibilityService : AccessibilityService() {
     }
 
     private fun captureActiveYoutubePlayback(root: AccessibilityNodeInfo, now: Long) {
-        // Title
+        var foundTitle = ""
+
+        // 1. Try known YouTube resource IDs first
         for (viewId in TITLE_VIEW_IDS) {
             val nodes = root.findAccessibilityNodeInfosByViewId(viewId)
             for (n in nodes) {
                 val t = n.text?.toString()?.trim().orEmpty()
-                if (t.length in 2..200 && !t.equals("YouTube", ignoreCase = true) && !t.contains("Skip", ignoreCase = true)) {
-                    lastVideoTitle = t
+                if (isPlausibleVideoTitle(t)) {
+                    foundTitle = t
                     break
                 }
             }
-            if (lastVideoTitle.isNotEmpty() && nodes.isNotEmpty()) break
+            if (foundTitle.isNotEmpty()) break
+        }
+
+        // 2. Fallback for modern Litho/Compose YouTube UIs where title nodes have no resource ID
+        if (foundTitle.isEmpty()) {
+            val bounds = Rect()
+            root.getBoundsInScreen(bounds)
+            val screenHeight = bounds.height().coerceAtLeast(1200)
+            val candidates = mutableListOf<String>()
+            collectTitleCandidates(root, screenHeight, candidates, depth = 0)
+            foundTitle = candidates.maxByOrNull { it.length }.orEmpty()
+        }
+
+        if (foundTitle.isNotEmpty()) {
+            lastVideoTitle = foundTitle
+            setLastStatus(this, "Ready: ${foundTitle.take(42)}")
         }
 
         // Channel / Publisher
@@ -146,7 +173,7 @@ class YoutubeAdSkipAccessibilityService : AccessibilityService() {
             val nodes = root.findAccessibilityNodeInfosByViewId(viewId)
             for (n in nodes) {
                 val c = n.text?.toString()?.trim().orEmpty()
-                if (c.length in 2..100 && !c.equals("Subscribe", ignoreCase = true)) {
+                if (c.length in 2..80 && !IGNORED_UI_LABELS.contains(c.lowercase())) {
                     lastChannelName = c
                     break
                 }
@@ -168,12 +195,17 @@ class YoutubeAdSkipAccessibilityService : AccessibilityService() {
         }
 
         // Check if Pause button is visible (video is actively playing even if volume is 0)
-        val pauseNodes = root.findAccessibilityNodeInfosByText("Pause video")
-        if (pauseNodes.any { it.isVisibleToUser }) {
+        val pauseNodes = root.findAccessibilityNodeInfosByText("Pause")
+        if (pauseNodes.any {
+                it.isVisibleToUser &&
+                    (it.contentDescription?.toString()?.contains("pause", ignoreCase = true) == true ||
+                        it.text?.toString()?.equals("Pause", ignoreCase = true) == true)
+            }
+        ) {
             lastPlayingMs = now
         }
 
-        // Capture direct YouTube URL if ever exposed in a node
+        // Capture direct YouTube URL if exposed anywhere in the window
         for (n in root.findAccessibilityNodeInfosByText("youtu")) {
             val txt = (n.text?.toString() ?: "") + " " + (n.contentDescription?.toString() ?: "")
             val found = YOUTUBE_URL_REGEX.find(txt)?.value
@@ -184,25 +216,68 @@ class YoutubeAdSkipAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun collectTitleCandidates(
+        node: AccessibilityNodeInfo?,
+        screenHeight: Int,
+        out: MutableList<String>,
+        depth: Int
+    ) {
+        if (node == null || depth > 14 || out.size >= 12) return
+        if (!node.isClickable && node.isVisibleToUser) {
+            val raw = node.text?.toString()?.trim().orEmpty()
+            if (isPlausibleVideoTitle(raw)) {
+                val r = Rect()
+                node.getBoundsInScreen(r)
+                // Watch page titles sit below the video player & above comments/bottom nav
+                if (r.top >= screenHeight * 0.16 && r.bottom <= screenHeight * 0.80 && r.height() in 20..300) {
+                    out.add(raw)
+                }
+            }
+        }
+        val childCount = node.childCount.coerceAtMost(24)
+        for (i in 0 until childCount) {
+            collectTitleCandidates(node.getChild(i), screenHeight, out, depth + 1)
+        }
+    }
+
+    private fun isPlausibleVideoTitle(raw: String): Boolean {
+        if (raw.length !in 6..180) return false
+        val lower = raw.lowercase()
+        if (IGNORED_UI_LABELS.contains(lower)) return false
+        if (TIME_REGEX.matches(raw)) return false
+        if (lower.startsWith("http://") || lower.startsWith("https://")) return false
+        if (lower.contains("skip ad") || lower.contains("subscribed") || lower.contains("sponsored")) return false
+        if (lower.endsWith(" views") || lower.endsWith(" subscribers") || lower.contains(" · ")) return false
+        if (lower.startsWith("comments ") || lower.startsWith("tap to ")) return false
+        return raw.any { it.isLetter() }
+    }
+
     private fun maybeTriggerScreenOffHandoff() {
         if (!isScreenOffHandoffEnabled(this)) return
 
         val now = System.currentTimeMillis()
         if (now - lastHandoffTriggeredMs < 4000L) return
 
-        // Don't trigger if the user was actually using Vortex right before locking the screen
+        // Don't trigger if the user was actually inside Vortex right before locking the screen
         if (lastVortexResumeMs > lastInYoutubeMs) return
 
+        // Accept null, systemui (lock screen appearing), or YouTube itself as the active package
         val activePkg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
-        val inYoutubeRightNow = activePkg == YOUTUBE_PACKAGE ||
-            (activePkg == null && (now - lastInYoutubeMs) <= 25_000L)
-        if (!inYoutubeRightNow) return
+        val isAllowedPkg = activePkg == null ||
+            activePkg == YOUTUBE_PACKAGE ||
+            activePkg == "com.android.systemui" ||
+            activePkg == "android"
+        val recentlyInYoutube = (now - lastInYoutubeMs) <= 60_000L
+        if (!isAllowedPkg || !recentlyInYoutube) return
 
         val audio = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        val isPlayingNow = (audio?.isMusicActive == true) || (now - lastPlayingMs) <= 10_000L
-        if (!isPlayingNow) return
+        val isPlayingNow = (audio?.isMusicActive == true) || (now - lastPlayingMs) <= 15_000L
+        if (!isPlayingNow) {
+            setLastStatus(this, "Skipped: no YouTube audio was playing")
+            return
+        }
 
-        // Try one last quick read of root window for freshest title/timestamp
+        // One final quick read if YouTube is still the active root
         runCatching {
             rootInActiveWindow?.let { root ->
                 if (root.packageName?.toString() == YOUTUBE_PACKAGE) {
@@ -216,16 +291,19 @@ class YoutubeAdSkipAccessibilityService : AccessibilityService() {
         val capturedDirectUrl = lastDirectUrl.trim()
         val capturedPosSec = lastPositionSec
 
-        if (capturedDirectUrl.isBlank() && capturedTitle.isBlank()) return
+        if (capturedDirectUrl.isBlank() && capturedTitle.isBlank()) {
+            setLastStatus(this, "Skipped: title hidden (tap Share → Vortex)")
+            return
+        }
 
         lastHandoffTriggeredMs = now
+        setLastStatus(this, "Handoff started: ${capturedTitle.take(36)}")
         Log.i(TAG, "Screen-off YouTube handoff triggered (title='${capturedTitle.take(40)}', t=${capturedPosSec}s)")
 
         val pm = getSystemService(PowerManager::class.java)
         val wl = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Vortex::YtHandoffWakeLock")
-            ?.apply { setReferenceCounted(false); acquire(20_000L) }
+            ?.apply { setReferenceCounted(false); acquire(25_000L) }
 
-        // Immediately show the notification player while resolving the stream
         MediaPlaybackService.update(
             context = this,
             title = capturedTitle.ifBlank { "Loading YouTube audio..." },
@@ -240,24 +318,34 @@ class YoutubeAdSkipAccessibilityService : AccessibilityService() {
             try {
                 val resolvedUrl = resolveHandoffUrl(capturedDirectUrl, capturedTitle, capturedChannel, capturedPosSec)
                 if (resolvedUrl.isNullOrBlank()) {
+                    setLastStatus(this@YoutubeAdSkipAccessibilityService, "Failed finding video link (try Share → Vortex)")
                     MediaPlaybackService.stop(this@YoutubeAdSkipAccessibilityService)
                     return@launch
                 }
 
-                val launchIntent = Intent(this@YoutubeAdSkipAccessibilityService, MainActivity::class.java).apply {
-                    action = MainActivity.ACTION_PLAY_YOUTUBE_HANDOFF
-                    putExtra(MainActivity.EXTRA_HANDOFF_URL, resolvedUrl)
-                    putExtra(MainActivity.EXTRA_HANDOFF_TITLE, capturedTitle)
-                    putExtra(MainActivity.EXTRA_HANDOFF_ARTIST, capturedChannel)
-                    putExtra(MainActivity.EXTRA_HANDOFF_START_SEC, capturedPosSec)
-                    addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                            Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    )
+                // 1. Prefer instant in-process dispatch (works reliably even behind the lock screen)
+                val busCallback = YoutubeHandoffBus.onHandoff
+                if (busCallback != null) {
+                    busCallback.invoke(resolvedUrl, capturedTitle, capturedChannel, capturedPosSec)
+                } else {
+                    // 2. Fallback: cold-launch MainActivity if Vortex isn't alive yet
+                    val launchIntent = Intent(this@YoutubeAdSkipAccessibilityService, MainActivity::class.java).apply {
+                        action = MainActivity.ACTION_PLAY_YOUTUBE_HANDOFF
+                        putExtra(MainActivity.EXTRA_HANDOFF_URL, resolvedUrl)
+                        putExtra(MainActivity.EXTRA_HANDOFF_TITLE, capturedTitle)
+                        putExtra(MainActivity.EXTRA_HANDOFF_ARTIST, capturedChannel)
+                        putExtra(MainActivity.EXTRA_HANDOFF_START_SEC, capturedPosSec)
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        )
+                    }
+                    startActivity(launchIntent)
                 }
-                startActivity(launchIntent)
+                setLastStatus(this@YoutubeAdSkipAccessibilityService, "Playing in background: ${capturedTitle.take(32)}")
             } catch (e: Exception) {
+                setLastStatus(this@YoutubeAdSkipAccessibilityService, "Handoff error: ${e.message?.take(40)}")
                 Log.w(TAG, "Handoff launch failed: ${e.message}")
             } finally {
                 runCatching { if (wl?.isHeld == true) wl.release() }
@@ -423,6 +511,7 @@ class YoutubeAdSkipAccessibilityService : AccessibilityService() {
         private const val KEY_AUTO_MUTE = "auto_mute_ads"
         private const val KEY_SCREEN_OFF_HANDOFF = "screen_off_bg_handoff"
         private const val KEY_SKIPPED_COUNT = "skipped_count"
+        private const val KEY_LAST_STATUS = "last_handoff_status"
 
         @Volatile
         private var lastVortexResumeMs: Long = 0L
@@ -431,6 +520,13 @@ class YoutubeAdSkipAccessibilityService : AccessibilityService() {
         private val YOUTUBE_URL_REGEX = Regex("""https?://(www\.|m\.)?(youtube\.com|youtu\.be)/[^\s"']+""")
         private val VIDEO_ID_JSON_REGEX = Regex(""""videoId"\s*:\s*"([a-zA-Z0-9_-]{11})"""")
         private val VIDEO_ID_ESCAPED_REGEX = Regex("""\\"videoId\\"\s*:\s*\\"([a-zA-Z0-9_-]{11})\\"""")
+
+        private val IGNORED_UI_LABELS = setOf(
+            "youtube", "subscribe", "subscribed", "share", "remix", "download", "save",
+            "comments", "clip", "thanks", "ask", "promote", "report", "home", "shorts",
+            "subscriptions", "you", "library", "autoplay", "captions", "settings", "more",
+            "description", "transcript", "live chat", "sort by", "top", "newest"
+        )
 
         private val SKIP_VIEW_IDS = listOf(
             "com.google.android.youtube:id/skip_ad_button",
@@ -518,6 +614,18 @@ class YoutubeAdSkipAccessibilityService : AccessibilityService() {
         fun getSkippedCount(context: Context): Int {
             return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getInt(KEY_SKIPPED_COUNT, 0)
+        }
+
+        fun getLastStatus(context: Context): String {
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_LAST_STATUS, "").orEmpty()
+        }
+
+        private fun setLastStatus(context: Context, status: String) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_LAST_STATUS, status)
+                .apply()
         }
 
         private fun incrementSkippedCount(context: Context) {

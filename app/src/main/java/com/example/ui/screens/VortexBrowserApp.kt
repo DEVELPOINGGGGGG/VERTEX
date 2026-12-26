@@ -102,6 +102,7 @@ fun VortexBrowserApp(
     val customVideoView by viewModel.customVideoView.collectAsStateWithLifecycle()
     val isCurrentBookmarked by viewModel.isCurrentBookmarked.collectAsStateWithLifecycle()
     val isStandaloneYoutubeMode by viewModel.isStandaloneYoutubeMode.collectAsStateWithLifecycle()
+    val youtubeExtras by viewModel.youtubeExtras.collectAsStateWithLifecycle()
     val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
     val updateDownloadState by viewModel.updateDownloadState.collectAsStateWithLifecycle()
     val isCheckingUpdates by viewModel.isCheckingUpdates.collectAsStateWithLifecycle()
@@ -253,39 +254,43 @@ fun VortexBrowserApp(
                 )
             }
 
-            // Compact floating AdBlocker Shield pill inside YouTube App mode
+            // Compact translucent AdBlocker Shield button so YouTube's native UI stays unobstructed
             androidx.compose.material3.Surface(
                 onClick = { viewModel.setShieldsSheetVisible(true) },
-                color = Color(0xCC151821),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    if (settings.shieldsEnabled && settings.youtubeAdBlockEnabled) VortexEmber.copy(alpha = 0.7f)
-                    else Color.White.copy(alpha = 0.25f)
-                ),
-                shadowElevation = 6.dp,
+                color = Color.Transparent,
+                shape = androidx.compose.foundation.shape.CircleShape,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = 12.dp, bottom = 74.dp)
+                    .padding(start = 4.dp, bottom = 58.dp)
+                    .size(48.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shield,
-                        contentDescription = "YouTube AdBlocker Shields",
-                        tint = if (settings.shieldsEnabled && settings.youtubeAdBlockEnabled) VortexEmber else Color.Gray,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = if (settings.shieldsEnabled && settings.youtubeAdBlockEnabled) {
-                            if (ytBlockedCount > 0) "AdBlock $ytBlockedCount" else "AdBlock ON"
-                        } else "AdBlock OFF",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White
-                    )
+                Box(contentAlignment = Alignment.Center) {
+                    androidx.compose.material3.Surface(
+                        color = Color(0x9912151E),
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (settings.shieldsEnabled && settings.youtubeAdBlockEnabled) {
+                                VortexEmber.copy(alpha = 0.65f)
+                            } else {
+                                Color.White.copy(alpha = 0.25f)
+                            }
+                        ),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Shield,
+                                contentDescription = if (settings.shieldsEnabled && settings.youtubeAdBlockEnabled) {
+                                    "YouTube AdBlocker on, $ytBlockedCount blocked"
+                                } else {
+                                    "YouTube AdBlocker off"
+                                },
+                                tint = if (settings.shieldsEnabled && settings.youtubeAdBlockEnabled) VortexEmber else Color.Gray,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -310,7 +315,12 @@ fun VortexBrowserApp(
                     viewModel.setShieldsSheetVisible(false)
                     viewModel.setScreen(ActiveScreen.EXTENSIONS)
                 },
-                onBoostAdBlock = viewModel::forceBoostYoutubeAdBlock
+                onBoostAdBlock = viewModel::forceBoostYoutubeAdBlock,
+                youtubeExtras = youtubeExtras,
+                onSetPlaybackSpeed = viewModel::setPlaybackSpeed,
+                onToggleLoopVideo = viewModel::toggleLoopVideo,
+                onToggleAudioOnlyMode = viewModel::toggleAudioOnlyMode,
+                onSetSleepTimerMinutes = viewModel::setSleepTimerMinutes
             )
         }
         downloadSheet?.let { sheetState ->
@@ -490,7 +500,12 @@ fun VortexBrowserApp(
             onToggleAutoPip = viewModel::toggleAutoPip,
             onToggleDesktop = viewModel::toggleDesktopMode,
             onOpenExtensions = { viewModel.setScreen(ActiveScreen.EXTENSIONS) },
-            onBoostAdBlock = viewModel::forceBoostYoutubeAdBlock
+            onBoostAdBlock = viewModel::forceBoostYoutubeAdBlock,
+            youtubeExtras = youtubeExtras,
+            onSetPlaybackSpeed = viewModel::setPlaybackSpeed,
+            onToggleLoopVideo = viewModel::toggleLoopVideo,
+            onToggleAudioOnlyMode = viewModel::toggleAudioOnlyMode,
+            onSetSleepTimerMinutes = viewModel::setSleepTimerMinutes
         )
     }
 

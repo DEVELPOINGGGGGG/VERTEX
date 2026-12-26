@@ -203,13 +203,24 @@ class BackgroundWebView(context: Context) : WebView(context) {
         fun buildCleanMobileUserAgent(context: Context): String {
             return runCatching {
                 val raw = WebSettings.getDefaultUserAgent(context)
-                raw.replace("; wv)", ")")
+                val cleaned = raw.replace("; wv)", ")")
                     .replace(Regex("""Version/\d+\.\d+\s+"""), "")
                     .trim()
+                val major = Regex("""Chrome/(\d+)""").find(cleaned)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                if (major in 1..119) {
+                    cleaned.replace(Regex("""Chrome/\d+\.\d+\.\d+\.\d+"""), "Chrome/134.0.0.0")
+                } else if (major == 0) {
+                    MODERN_MOBILE_USER_AGENT
+                } else {
+                    cleaned
+                }
             }.getOrElse {
-                "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+                MODERN_MOBILE_USER_AGENT
             }
         }
+
+        private const val MODERN_MOBILE_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
 
         fun isAuthEcosystemUrl(url: String?): Boolean {
             if (url.isNullOrBlank()) return true

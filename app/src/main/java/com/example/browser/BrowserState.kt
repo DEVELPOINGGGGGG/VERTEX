@@ -81,6 +81,14 @@ data class BackgroundMediaState(
     val thumbnailUrl: String = ""
 )
 
+data class YoutubeExtrasState(
+    val playbackSpeed: Float = 1.0f,
+    val loopEnabled: Boolean = false,
+    val audioOnlyMode: Boolean = false,
+    val sleepTimerMinutes: Int = 0,
+    val sleepTimerRemainingSec: Int = 0
+)
+
 val DEFAULT_FORMAT_OPTIONS: List<VideoFormatOption> = listOf(
     VideoFormatOption(
         id = "1080p",

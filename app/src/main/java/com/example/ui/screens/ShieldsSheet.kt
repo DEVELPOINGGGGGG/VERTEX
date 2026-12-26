@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.browser.BrowserTab
+import com.example.browser.YoutubeExtrasState
 import com.example.browser.buildDisplayHost
 import com.example.data.prefs.BrowserSettings
 import com.example.ui.theme.VortexEmber
@@ -63,7 +64,12 @@ fun ShieldsSheet(
     onToggleAutoPip: (Boolean) -> Unit,
     onToggleDesktop: (Boolean) -> Unit,
     onOpenExtensions: () -> Unit,
-    onBoostAdBlock: (() -> Unit)? = null
+    onBoostAdBlock: (() -> Unit)? = null,
+    youtubeExtras: YoutubeExtrasState = YoutubeExtrasState(),
+    onSetPlaybackSpeed: (Float) -> Unit = {},
+    onToggleLoopVideo: (Boolean) -> Unit = {},
+    onToggleAudioOnlyMode: (Boolean) -> Unit = {},
+    onSetSleepTimerMinutes: (Int) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val pageBlocked = tab.adsBlocked + tab.trackersBlocked
@@ -245,6 +251,14 @@ fun ShieldsSheet(
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+            YoutubeExtrasCard(
+                extras = youtubeExtras,
+                onSetSpeed = onSetPlaybackSpeed,
+                onToggleLoop = onToggleLoopVideo,
+                onToggleAudioOnly = onToggleAudioOnlyMode,
+                onSetSleepTimer = onSetSleepTimerMinutes
+            )
 
             OfficialYoutubeAppSkipperCard()
 
