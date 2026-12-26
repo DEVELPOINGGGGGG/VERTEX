@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="open_browser"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_browser_short"
+        android:shortcutLongLabel="@string/shortcut_browser_long">
+        <intent
+            android:action="com.example.action.OPEN_BROWSER"
+            android:targetPackage="com.aistudio.vortexbrowser.kqxmpz"
+            android:targetClass="com.example.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_youtube_app"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_yt_short"
+        android:shortcutLongLabel="@string/shortcut_yt_long">
+        <intent
+            android:action="com.example.action.OPEN_YT_APP"
+            android:targetPackage="com.aistudio.vortexbrowser.kqxmpz"
+            android:targetClass="com.example.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_downloads"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_downloads_short"
+        android:shortcutLongLabel="@string/shortcut_downloads_long">
+        <intent
+            android:action="com.example.action.OPEN_BROWSER"
+            android:targetPackage="com.aistudio.vortexbrowser.kqxmpz"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="open_screen" android:value="downloads" />
+        </intent>
+    </shortcut>
+</shortcuts>

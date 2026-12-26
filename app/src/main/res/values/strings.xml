@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Vortex</string>
+    <string name="notification_channel_media">Background Playback</string>
+    <string name="notification_channel_media_desc">Controls for playing YouTube and web audio in the background</string>
+    <string name="notification_channel_downloads">Video Downloads</string>
+    <string name="notification_channel_downloads_desc">Progress and status for MP4 video downloads</string>
+    <string name="shortcut_browser_short">Browser</string>
+    <string name="shortcut_browser_long">Open Vortex Browser</string>
+    <string name="shortcut_yt_short">YouTube</string>
+    <string name="shortcut_yt_long">Open YouTube Ad-Free</string>
+    <string name="shortcut_downloads_short">Downloads</string>
+    <string name="shortcut_downloads_long">Open MP4 Downloads</string>
+</resources>

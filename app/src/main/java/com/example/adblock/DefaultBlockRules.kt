@@ -1,0 +1,896 @@
+package com.example.adblock
+
+/**
+ * Built-in high-signal ad, tracker, popup, and YouTube ad-free rules plus universal
+ * document-start JS/CSS shields injected into ALL websites.
+ */
+object DefaultBlockRules {
+
+    val AD_DOMAINS: Set<String> = setOf(
+        // Google / DoubleClick Ads
+        "doubleclick.net",
+        "adservice.google.com",
+        "adservice.google.co.in",
+        "pagead2.googlesyndication.com",
+        "pagead2.googleadservices.com",
+        "googleadservices.com",
+        "googlesyndication.com",
+        "tpc.googlesyndication.com",
+        "ads.google.com",
+        "fundingchoicesmessages.google.com",
+        "imasdk.googleapis.com",
+        "ade.googlesyndication.com",
+        "static.doubleclick.net",
+        "ad.doubleclick.net",
+        "ads.youtube.com",
+        "ad.youtube.com",
+        "s0.2mdn.net",
+        "s1.2mdn.net",
+        "2mdn.net",
+        "securepubads.g.doubleclick.net",
+        "pubads.g.doubleclick.net",
+        "cm.g.doubleclick.net",
+        "stats.g.doubleclick.net",
+        "partner.googleadservices.com",
+        "www.googletagservices.com",
+        "googletagservices.com",
+        "adclick.g.doubleclick.net",
+        "googleads.g.doubleclick.net",
+        "googleads4.g.doubleclick.net",
+        "mediapartners.google.com",
+        // Major Ad Networks & SSPs
+        "adnxs.com",
+        "ib.adnxs.com",
+        "secure.adnxs.com",
+        "rubiconproject.com",
+        "fastlane.rubiconproject.com",
+        "pubmatic.com",
+        "ads.pubmatic.com",
+        "openx.net",
+        "rtb.openx.net",
+        "criteo.com",
+        "criteo.net",
+        "static.criteo.net",
+        "gum.criteo.com",
+        "dis.criteo.com",
+        "taboola.com",
+        "cdn.taboola.com",
+        "trc.taboola.com",
+        "outbrain.com",
+        "widgets.outbrain.com",
+        "log.outbrain.com",
+        "amplify.outbrain.com",
+        "amazon-adsystem.com",
+        "aax.amazon-adsystem.com",
+        "c.amazon-adsystem.com",
+        "s.amazon-adsystem.com",
+        "media.net",
+        "contextual.media.net",
+        "adform.net",
+        "track.adform.net",
+        "advertising.com",
+        "ads.yahoo.com",
+        "analytics.yahoo.com",
+        "gemini.yahoo.com",
+        "ads.twitter.com",
+        "static.ads-twitter.com",
+        "ads-api.twitter.com",
+        "ads.linkedin.com",
+        "ads.tiktok.com",
+        "business-api.tiktok.com",
+        "ads.pinterest.com",
+        "ads.reddit.com",
+        "alb.reddit.com",
+        "events.redditmedia.com",
+        "unityads.unity3d.com",
+        "applovin.com",
+        "d.applovin.com",
+        "vungle.com",
+        "ironsrc.com",
+        "chartboost.com",
+        "inmobi.com",
+        "mopub.com",
+        "smaato.net",
+        "adcolony.com",
+        // Popunder / Redirect / Aggressive Ad Networks
+        "popads.net",
+        "popcash.net",
+        "propellerads.com",
+        "onclickads.net",
+        "onclickalgo.com",
+        "onclicksuper.com",
+        "exoclick.com",
+        "syndication.exoclick.com",
+        "realsrv.com",
+        "a.realsrv.com",
+        "juicyads.com",
+        "trafficjunky.net",
+        "trafficjunky.com",
+        "traffichaus.com",
+        "trafficfactory.biz",
+        "revcontent.com",
+        "trends.revcontent.com",
+        "mgid.com",
+        "jsc.mgid.com",
+        "zergnet.com",
+        "bidswitch.net",
+        "casalemedia.com",
+        "sharethrough.com",
+        "indexww.com",
+        "spotxchange.com",
+        "smartadserver.com",
+        "quantserve.com",
+        "scorecardresearch.com",
+        "bluekai.com",
+        "krxd.net",
+        "mathtag.com",
+        "rlcdn.com",
+        "moatads.com",
+        "z.moatads.com",
+        "adsafeprotected.com",
+        "doubleverify.com",
+        "teads.tv",
+        "triplelift.com",
+        "33across.com",
+        "sovrn.com",
+        "lijit.com",
+        "yieldmo.com",
+        "mediamath.com",
+        "turn.com",
+        "serving-sys.com",
+        "adroll.com",
+        "d.adroll.com",
+        "clicktale.net",
+        "admob.com",
+        "app-measurement.com",
+        "adtago.s3.amazonaws.com",
+        "ads.spotify.com",
+        "audio-ak-spotify-com.akamaized.net",
+        "spclient.wg.spotify.com",
+        "bidvertiser.com",
+        "adsterra.com",
+        "highperformanceformat.com",
+        "highcpmgate.com",
+        "profitabledisplaynetwork.com",
+        "profitablegatecpm.com",
+        "effectiveratecpm.com",
+        "topcreativeformat.com",
+        "hilltopads.net",
+        "admaven.com",
+        "clickadu.com",
+        "monetag.com",
+        "push.house",
+        "richads.com",
+        "epom.com",
+        "buysellads.com",
+        "carbonads.com",
+        "ethicalads.io",
+        "fls-na.amazon.com",
+        "assoc-amazon.com",
+        "zedo.com",
+        "infolinks.com",
+        "chitika.net",
+        "adblade.com",
+        "adyoulike.com",
+        "nativo.com",
+        "kargo.com",
+        "connatix.com",
+        "primis.tech",
+        "playwire.com",
+        "nitropay.com",
+        "ezoic.net",
+        "ezojs.com",
+        "mediavine.com",
+        "raptive.com",
+        "adthrive.com",
+        "freestar.com",
+        "pub.network",
+        "aniview.com",
+        "springserve.com",
+        "stickyadstv.com",
+        "zemanta.com",
+        "adcolony.com",
+        "vlitag.com",
+        "mgid.com",
+        "adskeeper.com",
+        "adskeeper.co.uk",
+        "tsyndicate.com",
+        "magsrv.com",
+        "pemsrv.com",
+        "a-ads.com",
+        "coinzilla.com",
+        "bitmedia.io",
+        "yllix.com",
+        "plugrush.com",
+        "galaksion.com",
+        "evadav.com",
+        "adcash.com",
+        "acscdn.com",
+        "pushame.com",
+        "alwingulla.com",
+        "nap5k.com",
+        "itweep.com",
+        "whos.amung.us",
+        "histats.com",
+        "statcounter.com",
+        "adtrue.com",
+        "content-ad.net",
+        "contentad.net",
+        "bidtellect.com",
+        "diDNA.io".lowercase(),
+        "setupad.com",
+        "snigelweb.com",
+        "venatusmedia.com",
+        "playtech.com"
+    )
+
+    val TRACKER_DOMAINS: Set<String> = setOf(
+        "google-analytics.com",
+        "www.google-analytics.com",
+        "ssl.google-analytics.com",
+        "googletagmanager.com",
+        "www.googletagmanager.com",
+        "analytics.google.com",
+        "connect.facebook.net",
+        "pixel.facebook.com",
+        "tr.facebook.com",
+        "an.facebook.com",
+        "analytics.tiktok.com",
+        "tr.snapchat.com",
+        "sc-static.net",
+        "bat.bing.com",
+        "clarity.ms",
+        "www.clarity.ms",
+        "hotjar.com",
+        "static.hotjar.com",
+        "script.hotjar.com",
+        "mixpanel.com",
+        "api.mixpanel.com",
+        "cdn.mxpnl.com",
+        "segment.io",
+        "api.segment.io",
+        "cdn.segment.com",
+        "amplitude.com",
+        "api.amplitude.com",
+        "api2.amplitude.com",
+        "fullstory.com",
+        "rs.fullstory.com",
+        "mouseflow.com",
+        "crazyegg.com",
+        "newrelic.com",
+        "js-agent.newrelic.com",
+        "bam.nr-data.net",
+        "bugsnag.com",
+        "sentry.io",
+        "heapanalytics.com",
+        "branch.io",
+        "app.link",
+        "appsflyer.com",
+        "adjust.com",
+        "kochava.com",
+        "onesignal.com",
+        "omtrdc.net",
+        "demdex.net",
+        "everesttech.net",
+        "imrworldwide.com",
+        "chartbeat.com",
+        "chartbeat.net",
+        "parsely.com",
+        "pixel.quantserve.com",
+        "sb.scorecardresearch.com",
+        "b.scorecardresearch.com",
+        "tags.tiqcdn.com",
+        "ct.pinterest.com",
+        "px.ads.linkedin.com",
+        "snap.licdn.com",
+        "analytics.twitter.com",
+        "t.co",
+        "browser-intake-datadoghq.com",
+        "stats.wp.com",
+        "pixel.wp.com",
+        "coinhive.com",
+        "coin-hive.com",
+        "cryptoloot.pro",
+        "minero.cc",
+        "luckyorange.com",
+        "inspectlet.com",
+        "smartlook.com",
+        "logrocket.com",
+        "contentsquare.net",
+        "heap.io",
+        "braze.com",
+        "moengage.com",
+        "clevertap.com",
+        "tealiumiq.com",
+        "yieldlab.net",
+        "id5-sync.com",
+        "crwdcntrl.net",
+        "adobedtm.com"
+    )
+
+    val YOUTUBE_AD_PATH_PATTERNS: List<String> = listOf(
+        "/api/stats/ads",
+        "/api/stats/atr",
+        "/pagead/",
+        "/ptracking?",
+        "/get_midroll_info",
+        "/youtubei/v1/player/ad_break",
+        "/generate_204?ad",
+        "/pcs/activeview",
+        "/pagead/interaction",
+        "/pagead/adview",
+        "/pagead/conversion",
+        "doubleclick.net",
+        "googlesyndication.com",
+        "googleadservices.com",
+        "&adformat=",
+        "&ad_type=",
+        "adunit=",
+        "ctier=L",
+        "/ad_data_204",
+        "/error_204?t=jserror&level=WARNING"
+    )
+
+    val GENERIC_AD_URL_PATTERNS: List<String> = listOf(
+        "/adserver/",
+        "/adserver.",
+        "/ads/banner",
+        "/ads/pop",
+        "/ads/js/",
+        "/ads/v1/",
+        "/ads/v2/",
+        "/ads.js",
+        "/ad.js",
+        "/ads.min.js",
+        "/adsense/",
+        "/adsbygoogle.js",
+        "/pagead/",
+        "/popunder",
+        "/pop_under",
+        "/popup_ad",
+        "/ad_iframe",
+        "/adunit/",
+        "/ad-unit/",
+        "/prebid.js",
+        "/prebid-",
+        "/gpt.js",
+        "/pubads",
+        "/adsystem/",
+        "/advert.js",
+        "/advert/",
+        "/adverts/",
+        "/sponsored_content",
+        "/native-ad",
+        "/banner_ad",
+        "/interstitial",
+        "/fbevents.js",
+        "/analytics.js",
+        "/gtm.js",
+        "/collect?v=2&tid=",
+        "/telemetry/",
+        "/track.js",
+        "/tracker.js",
+        "/pixel.gif",
+        "/outbrain.js",
+        "/taboola.js",
+        "/mgid.js",
+        "/revcontent.js",
+        "/exoclick",
+        "/propeller",
+        "/adsterra"
+    )
+
+    /**
+     * Suspicious third-party ad/tracker subdomain prefixes checked across ALL websites.
+     */
+    val AD_SUBDOMAIN_PREFIXES: List<String> = listOf(
+        "ads.",
+        "ad.",
+        "adserver.",
+        "adservice.",
+        "adsystem.",
+        "adv.",
+        "advert.",
+        "banners.",
+        "banner.",
+        "pop.",
+        "popup.",
+        "popunder.",
+        "tracker.",
+        "track.",
+        "tracking.",
+        "telemetry.",
+        "metrics.",
+        "pixel.",
+        "analytics."
+    )
+
+    /**
+     * Universal document-start JS shield injected into ALL websites.
+     * - Blocks popup/popunder hijacks (`window.open`) on every site
+     * - Intercepts `fetch` & `XMLHttpRequest` for ad/tracker endpoints across every site
+     * - Injects universal cosmetic CSS hiding banners, iframes, sponsored feeds & sticky ads
+     * - Runs a lightweight MutationObserver to remove dynamically inserted ads & popups
+     * - Adds extra YouTube ad-free pruning, auto-skip, background playback & MP4 button
+     */
+    fun buildShieldScript(
+        allWebsitesAdBlock: Boolean,
+        youtubeAdBlock: Boolean,
+        cosmeticFiltering: Boolean,
+        backgroundPlay: Boolean,
+        isYoutubeHost: Boolean
+    ): String = """
+        (function() {
+          if (window.__vortexShieldInstalled) {
+            if (window.__vortexUpdateUi) window.__vortexUpdateUi();
+            return;
+          }
+          window.__vortexShieldInstalled = true;
+
+          const ALL_ADS = $allWebsitesAdBlock;
+          const BG_PLAY = $backgroundPlay;
+          const YT_SHIELD = $youtubeAdBlock;
+          const COSMETIC = $cosmeticFiltering;
+          const IS_YT = $isYoutubeHost || /(^|\.)youtube\.com$|youtu\.be$/i.test(location.hostname);
+
+          function injectCss(id, css) {
+            if (document.getElementById(id)) return;
+            const target = document.head || document.documentElement;
+            if (!target) return;
+            const style = document.createElement('style');
+            style.id = id;
+            style.textContent = css;
+            target.appendChild(style);
+          }
+
+          // 1. Keep media playing when app is backgrounded or screen locks
+          if (BG_PLAY) {
+            try {
+              Object.defineProperty(document, 'hidden', { get: () => false, configurable: true });
+              Object.defineProperty(document, 'visibilityState', { get: () => 'visible', configurable: true });
+              Object.defineProperty(document, 'webkitHidden', { get: () => false, configurable: true });
+              Object.defineProperty(document, 'webkitVisibilityState', { get: () => 'visible', configurable: true });
+              const origAddEventListener = EventTarget.prototype.addEventListener;
+              EventTarget.prototype.addEventListener = function(type, listener, options) {
+                if (type === 'visibilitychange' || type === 'webkitvisibilitychange' || type === 'pagehide') {
+                  return;
+                }
+                return origAddEventListener.call(this, type, listener, options);
+              };
+              window.addEventListener('visibilitychange', e => e.stopImmediatePropagation(), true);
+              document.addEventListener('visibilitychange', e => e.stopImmediatePropagation(), true);
+              document.hasFocus = () => true;
+            } catch (e) {}
+          }
+
+          // 2. Universal Ad & Popup Blocker for ALL Websites
+          const AD_URL_RE = /(doubleclick\.net|googlesyndication\.com|googleadservices\.com|adservice\.google|taboola\.com|outbrain\.com|mgid\.com|revcontent\.com|criteo\.(com|net)|popads\.net|popcash\.net|propellerads|exoclick|adsterra|hilltopads|admaven|monetag|clickadu|amazon-adsystem|adnxs\.com|pubmatic\.com|rubiconproject|openx\.net|adform\.net|scorecardresearch|quantserve|moatads|hotjar|clarity\.ms|fbevents\.js|analytics\.js|adsbygoogle|prebid\.js|gpt\.js|\/adserver|\/pagead\/|\/ptracking|\/get_midroll_info|\/api\/stats\/ads|\/player\/ad_break|\/popunder|\/interstitial)/i;
+
+          if (ALL_ADS) {
+            // Stop popups & popunders opened by ad scripts
+            const origOpen = window.open;
+            window.open = function(url, target, features) {
+              const s = String(url || '');
+              if (!s || AD_URL_RE.test(s) || /^about:blank/i.test(s) || /^javascript:/i.test(s)) {
+                if (window.VortexBridge) window.VortexBridge.onJsAdBlocked('popup:' + s.slice(0, 60));
+                return null;
+              }
+              try {
+                const parsed = new URL(s, location.href);
+                if (parsed.hostname !== location.hostname && /ad|pop|click|track|promo|redirect|offer|bet|casino/i.test(parsed.hostname)) {
+                  if (window.VortexBridge) window.VortexBridge.onJsAdBlocked('cross-popup:' + parsed.hostname);
+                  return null;
+                }
+              } catch (e) {}
+              return origOpen ? origOpen.call(this, url, target, features) : null;
+            };
+
+            // Intercept XHR for ad/tracker requests on ALL websites
+            const origXhrOpen = XMLHttpRequest.prototype.open;
+            XMLHttpRequest.prototype.open = function(method, url) {
+              const reqUrl = String(url || '');
+              if (AD_URL_RE.test(reqUrl)) {
+                this.__vortexBlocked = true;
+                if (window.VortexBridge) window.VortexBridge.onJsAdBlocked('xhr:' + reqUrl.slice(0, 60));
+                return origXhrOpen.call(this, method, 'data:text/plain;charset=utf-8,');
+              }
+              return origXhrOpen.apply(this, arguments);
+            };
+          }
+
+          // 3. Universal Cosmetic Filtering CSS for ALL Websites
+          if (COSMETIC && ALL_ADS && !IS_YT) {
+            const universalCss = `
+              ins.adsbygoogle,
+              iframe[src*="doubleclick.net"],
+              iframe[src*="googlesyndication.com"],
+              iframe[src*="googleadservices.com"],
+              iframe[src*="adnxs.com"],
+              iframe[src*="criteo."],
+              iframe[src*="taboola.com"],
+              iframe[src*="outbrain.com"],
+              iframe[src*="mgid.com"],
+              iframe[src*="exoclick."],
+              iframe[src*="adsterra."],
+              iframe[src*="propellerads."],
+              iframe[src*="popads."],
+              iframe[id^="google_ads_iframe"],
+              div[id^="google_ads_"],
+              div[id^="div-gpt-ad"],
+              div[id*="taboola"],
+              div[class*="taboola"],
+              div[id*="outbrain"],
+              div[class*="outbrain"],
+              .adsbygoogle,
+              .ad-banner,
+              .ad-box,
+              .ad-card,
+              .ad-container,
+              .ad-frame,
+              .ad-header,
+              .ad-leaderboard,
+              .ad-overlay,
+              .ad-placement,
+              .ad-placeholder,
+              .ad-rail,
+              .ad-section,
+              .ad-sidebar,
+              .ad-slot,
+              .ad-sticky,
+              .ad-unit,
+              .ad-wrapper,
+              .ads-box,
+              .ads-container,
+              .ads-wrapper,
+              .advert,
+              .advertisement,
+              .advertising,
+              .banner-ad,
+              .dfp-ad,
+              .ezoic-ad,
+              .floating-ad,
+              .google-ad,
+              .mgid-widget,
+              .native-ad,
+              .outbrain-widget,
+              .promoted-content,
+              .revcontent-widget,
+              .sponsored-ad,
+              .sponsored-card,
+              .sponsored-content,
+              .sponsored-post,
+              .sticky-ad,
+              .sticky-footer-ad,
+              .top-ad,
+              [data-ad],
+              [data-ad-slot],
+              [data-ad-unit],
+              [data-ad-region],
+              [data-adsbygoogle-status],
+              [data-google-query-id],
+              [data-revive-zoneid],
+              [aria-label="Advertisement"],
+              [aria-label="Sponsored"] {
+                display: none !important;
+                visibility: hidden !important;
+                height: 0 !important;
+                min-height: 0 !important;
+                max-height: 0 !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                overflow: hidden !important;
+                pointer-events: none !important;
+              }
+            `;
+            injectCss('vortex-universal-cosmetic', universalCss);
+            document.addEventListener('DOMContentLoaded', () => injectCss('vortex-universal-cosmetic', universalCss));
+
+            // Observe and strip dynamically inserted ad iframes/nodes across ALL websites
+            let sweepScheduled = false;
+            function sweepAdNodes() {
+              sweepScheduled = false;
+              const frames = document.querySelectorAll('iframe[src]');
+              for (let i = 0; i < frames.length; i++) {
+                const src = frames[i].getAttribute('src') || '';
+                if (AD_URL_RE.test(src)) {
+                  frames[i].remove();
+                  if (window.VortexBridge) window.VortexBridge.onJsAdBlocked('iframe');
+                }
+              }
+              const slots = document.querySelectorAll('ins.adsbygoogle, [id^="div-gpt-ad"], [data-ad-slot]');
+              for (let i = 0; i < slots.length; i++) {
+                slots[i].style.setProperty('display', 'none', 'important');
+              }
+            }
+            const startObserver = () => {
+              if (!document.documentElement) return;
+              const obs = new MutationObserver(() => {
+                if (!sweepScheduled) {
+                  sweepScheduled = true;
+                  setTimeout(sweepAdNodes, 350);
+                }
+              });
+              obs.observe(document.documentElement, { childList: true, subtree: true });
+              sweepAdNodes();
+            };
+            if (document.documentElement) startObserver();
+            else document.addEventListener('DOMContentLoaded', startObserver);
+          }
+
+          // 4. Universal fetch interceptor (ALL sites + YouTube JSON pruning)
+          const origFetch = window.fetch;
+          if (origFetch) {
+            window.fetch = async function(...args) {
+              const reqUrl = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+              if ((ALL_ADS || (IS_YT && YT_SHIELD)) && AD_URL_RE.test(reqUrl)) {
+                if (window.VortexBridge) window.VortexBridge.onJsAdBlocked('fetch:' + reqUrl.slice(0, 60));
+                return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+              }
+              const response = await origFetch.apply(this, args);
+              if (IS_YT && YT_SHIELD && (reqUrl.includes('/youtubei/v1/player') || reqUrl.includes('/youtubei/v1/next'))) {
+                try {
+                  const cloned = response.clone();
+                  const data = await cloned.json();
+                  pruneAds(data, 0);
+                  return new Response(JSON.stringify(data), {
+                    status: response.status,
+                    statusText: response.statusText,
+                    headers: response.headers
+                  });
+                } catch (e) {}
+              }
+              return response;
+            };
+          }
+
+          // 5. YouTube Ad-Free Engine
+          const AD_KEYS = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams', 'adBreakParams'];
+          function pruneAds(obj, depth) {
+            if (!obj || typeof obj !== 'object' || depth > 5) return obj;
+            for (const k of AD_KEYS) {
+              if (k in obj) {
+                if (Array.isArray(obj[k])) obj[k] = [];
+                else delete obj[k];
+              }
+            }
+            if (obj.playerResponse && typeof obj.playerResponse === 'object') {
+              pruneAds(obj.playerResponse, depth + 1);
+            }
+            if (obj.onResponseReceivedEndpoints && Array.isArray(obj.onResponseReceivedEndpoints)) {
+              obj.onResponseReceivedEndpoints = obj.onResponseReceivedEndpoints.filter(ep => {
+                const s = JSON.stringify(ep || '');
+                return !s.includes('adSlotRenderer') && !s.includes('promotedSparkles');
+              });
+            }
+            return obj;
+          }
+
+          if (IS_YT && YT_SHIELD) {
+            const origParse = JSON.parse;
+            JSON.parse = function(text, reviver) {
+              const res = origParse.call(this, text, reviver);
+              try {
+                if (res && typeof res === 'object' && (res.adPlacements || res.playerAds || res.adSlots)) {
+                  pruneAds(res, 0);
+                }
+              } catch (e) {}
+              return res;
+            };
+
+            try {
+              let _ytInitPlayer = window.ytInitialPlayerResponse;
+              Object.defineProperty(window, 'ytInitialPlayerResponse', {
+                get: () => _ytInitPlayer,
+                set: (v) => { _ytInitPlayer = pruneAds(v, 0); },
+                configurable: true
+              });
+            } catch (e) {}
+
+            const ytCss = `
+              ytm-promoted-sparkles-web-renderer,
+              ytm-promoted-sparkles-text-search-renderer,
+              ytm-promoted-video-renderer,
+              ytm-ad-slot-renderer,
+              ytm-in-feed-ad-layout-renderer,
+              ytm-companion-ad-renderer,
+              ytm-banner-promo-renderer,
+              ytm-statement-banner-renderer,
+              ytm-search-pyv-renderer,
+              ytm-display-ad-renderer,
+              ytm-brand-video-shelf-renderer,
+              ytd-ad-slot-renderer,
+              ytd-in-feed-ad-layout-renderer,
+              ytd-promoted-sparkles-web-renderer,
+              ytd-display-ad-renderer,
+              ytd-banner-promo-renderer,
+              ytd-statement-banner-renderer,
+              ytd-player-legacy-desktop-watch-ads-renderer,
+              #masthead-ad,
+              .ytp-ad-module,
+              .ytp-ad-overlay-container,
+              .ytp-ad-message-container,
+              .ytp-ad-image-overlay,
+              .video-ads,
+              .ad-container,
+              .ad-div,
+              [layout="display-ad"],
+              [target-id="engagement-panel-ads"] {
+                display: none !important;
+                visibility: hidden !important;
+                height: 0 !important;
+                min-height: 0 !important;
+                max-height: 0 !important;
+                opacity: 0 !important;
+                pointer-events: none !important;
+              }
+              #vortex-yt-dl-btn {
+                position: fixed;
+                right: 14px;
+                bottom: 84px;
+                z-index: 2147483640;
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                padding: 10px 14px;
+                border-radius: 999px;
+                border: 1px solid rgba(255, 138, 80, 0.55);
+                background: linear-gradient(135deg, rgba(255, 87, 34, 0.94), rgba(230, 74, 25, 0.94));
+                color: #FFFFFF;
+                font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+                font-size: 13px;
+                font-weight: 700;
+                letter-spacing: 0.2px;
+                box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 18px rgba(255, 87, 34, 0.35);
+                cursor: pointer;
+                user-select: none;
+                -webkit-tap-highlight-color: transparent;
+                transition: transform 0.15s ease, opacity 0.2s ease;
+              }
+              #vortex-yt-dl-btn:active {
+                transform: scale(0.94);
+              }
+            `;
+            injectCss('vortex-yt-cosmetic', ytCss);
+            document.addEventListener('DOMContentLoaded', () => injectCss('vortex-yt-cosmetic', ytCss));
+
+            function checkAndSkipAds() {
+              const player = document.querySelector('#movie_player, .html5-video-player');
+              const video = document.querySelector('video');
+              if (player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'))) {
+                const skipBtn = document.querySelector(
+                  '.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, .videoAdUiSkipButton'
+                );
+                if (skipBtn) skipBtn.click();
+                if (video) {
+                  video.muted = true;
+                  if (Number.isFinite(video.duration) && video.duration > 0) {
+                    video.currentTime = video.duration;
+                  } else {
+                    video.playbackRate = 16.0;
+                  }
+                }
+                if (window.VortexBridge) window.VortexBridge.onJsAdBlocked('yt-video-ad-skipped');
+              } else if (video && video.playbackRate > 4.0) {
+                video.playbackRate = 1.0;
+              }
+
+              const confirmBtn = document.querySelector('ytm-confirm-dialog-renderer button, tp-yt-paper-dialog #confirm-button button');
+              if (confirmBtn && /continue watching/i.test(document.body?.innerText || '')) {
+                confirmBtn.click();
+              }
+            }
+            setInterval(checkAndSkipAds, 450);
+
+            setInterval(() => {
+              document.querySelectorAll('ytm-reel-video-renderer').forEach(reel => {
+                if (reel.querySelector('ytm-ad-slot-renderer, .ad-badge, [aria-label*="Sponsored"]')) {
+                  reel.style.display = 'none';
+                }
+              });
+            }, 900);
+          }
+
+          // 6. Floating Download MP4 button on YouTube watch & Shorts pages
+          function isYoutubeVideoUrl() {
+            const h = location.hostname;
+            if (!/(^|\.)youtube\.com$|youtu\.be$/i.test(h)) return false;
+            return location.pathname.startsWith('/watch') ||
+                   location.pathname.startsWith('/shorts/') ||
+                   location.pathname.startsWith('/live/');
+          }
+
+          function getVideoTitle() {
+            const el = document.querySelector(
+              'h1.ytd-watch-metadata yt-formatted-string, .slim-video-information-title, h2.slim-video-information-title, h1'
+            );
+            const t = (el && el.textContent ? el.textContent.trim() : '') || document.title.replace(/\s*-\s*YouTube$/i, '').trim();
+            return t || 'YouTube Video';
+          }
+
+          function getVideoId() {
+            try {
+              const u = new URL(location.href);
+              if (u.searchParams.get('v')) return u.searchParams.get('v');
+              if (u.pathname.startsWith('/shorts/')) return u.pathname.split('/shorts/')[1].split('/')[0];
+              if (u.pathname.startsWith('/live/')) return u.pathname.split('/live/')[1].split('/')[0];
+            } catch (e) {}
+            return '';
+          }
+
+          function updateDownloadButton() {
+            const existing = document.getElementById('vortex-yt-dl-btn');
+            if (!IS_YT || !isYoutubeVideoUrl()) {
+              if (existing) existing.remove();
+              return;
+            }
+            if (existing) return;
+            const host = document.body || document.documentElement;
+            if (!host) return;
+            const btn = document.createElement('button');
+            btn.id = 'vortex-yt-dl-btn';
+            btn.type = 'button';
+            btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span>MP4</span>';
+            btn.addEventListener('click', (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (window.VortexBridge) {
+                window.VortexBridge.onRequestDownload(location.href, getVideoTitle(), getVideoId());
+              }
+            });
+            host.appendChild(btn);
+          }
+
+          // 7. Bridge video playback state to native Android MediaPlaybackService
+          let lastStateKey = '';
+          function reportMediaState() {
+            const video = document.querySelector('video');
+            if (!video || !window.VortexBridge) return;
+            const playing = !video.paused && !video.ended;
+            const title = getVideoTitle();
+            const duration = Number.isFinite(video.duration) ? Math.floor(video.duration) : 0;
+            const position = Number.isFinite(video.currentTime) ? Math.floor(video.currentTime) : 0;
+            const key = playing + '|' + title + '|' + (duration > 0 ? 1 : 0);
+            if (key !== lastStateKey || (playing && position % 5 === 0)) {
+              lastStateKey = key;
+              window.VortexBridge.onMediaStateChanged(playing, title, location.hostname, duration, position, location.href);
+            }
+          }
+
+          window.__vortexMediaControl = function(action) {
+            const video = document.querySelector('video');
+            if (!video) return;
+            if (action === 'play') video.play().catch(() => {});
+            else if (action === 'pause') video.pause();
+            else if (action === 'toggle') { if (video.paused) video.play().catch(() => {}); else video.pause(); }
+            else if (action === 'fwd') video.currentTime = Math.min((video.duration || 999999), video.currentTime + 10);
+            else if (action === 'rew') video.currentTime = Math.max(0, video.currentTime - 10);
+            setTimeout(reportMediaState, 120);
+          };
+
+          window.__vortexUpdateUi = function() {
+            updateDownloadButton();
+            if (IS_YT && window.VortexBridge && isYoutubeVideoUrl()) {
+              window.VortexBridge.onVideoDetected(location.href, getVideoTitle(), getVideoId());
+            } else if (window.VortexBridge && IS_YT) {
+              window.VortexBridge.onVideoCleared();
+            }
+          };
+
+          let lastHref = location.href;
+          setInterval(() => {
+            if (location.href !== lastHref) {
+              lastHref = location.href;
+              window.__vortexUpdateUi();
+            } else {
+              updateDownloadButton();
+            }
+            reportMediaState();
+          }, 700);
+
+          document.addEventListener('DOMContentLoaded', () => {
+            window.__vortexUpdateUi();
+          });
+          window.__vortexUpdateUi();
+        })();
+    """.trimIndent()
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Vortex",
+  "description": "Fast ad-free privacy browser with built-in YouTube adblock extensions, background playback, Picture-in-Picture, and yt-dlp HD MP4 video downloads.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
