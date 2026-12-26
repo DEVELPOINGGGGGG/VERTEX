@@ -92,6 +92,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onPause() {
+        runCatching { android.webkit.CookieManager.getInstance().flush() }
+        super.onPause()
+    }
+
+    override fun onStop() {
+        runCatching { android.webkit.CookieManager.getInstance().flush() }
+        super.onStop()
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val settings = browserViewModel.settings.value

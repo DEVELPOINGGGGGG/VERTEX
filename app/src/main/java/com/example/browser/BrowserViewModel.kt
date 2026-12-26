@@ -291,6 +291,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 super.onPageStarted(view, url, favicon)
                 val targetUrl = url ?: return
                 if (targetUrl == "about:blank" || targetUrl.startsWith("data:")) return
+                (view as? BackgroundWebView)?.syncCookiePolicyForUrl(targetUrl)
                 updateTab(tabId) {
                     it.copy(
                         url = targetUrl,

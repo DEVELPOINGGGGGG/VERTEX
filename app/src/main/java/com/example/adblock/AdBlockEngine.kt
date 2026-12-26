@@ -121,6 +121,11 @@ class AdBlockEngine(
             runCatching { Uri.parse(it.lowercase()).host?.removePrefix("www.") }.getOrNull()
         }
 
+        // Always allow YouTube search suggestions, thumbnails, fonts, and Google Sign-In endpoints
+        if (isEssentialYoutubeOrAuthRequest(host, lowerUrl)) {
+            return BlockResult.ALLOW
+        }
+
         // Never block main user navigation whitelist domains
         if (pageHost != null && matchesDomainSet(pageHost, whitelistDomains)) {
             return BlockResult.ALLOW
@@ -180,6 +185,30 @@ class AdBlockEngine(
         if (hostCheckCache.size > 4000) hostCheckCache.clear()
         hostCheckCache[host] = BlockResult.ALLOW
         return BlockResult.ALLOW
+    }
+
+    private fun isEssentialYoutubeOrAuthRequest(host: String, lowerUrl: String): Boolean {
+        if (host.startsWith("suggestqueries") ||
+            lowerUrl.contains("/complete/search") ||
+            lowerUrl.contains("/youtubei/v1/search") ||
+            lowerUrl.contains("/youtubei/v1/browse") ||
+            lowerUrl.contains("/youtubei/v1/guide") ||
+            lowerUrl.contains("/youtubei/v1/account")
+        ) {
+            return true
+        }
+        return host == "i.ytimg.com" ||
+            host == "s.ytimg.com" ||
+            host == "yt3.ggpht.com" ||
+            host == "yt3.googleusercontent.com" ||
+            host == "fonts.googleapis.com" ||
+            host == "fonts.gstatic.com" ||
+            host == "www.gstatic.com" ||
+            host == "accounts.google.com" ||
+            host == "myaccount.google.com" ||
+            host == "oauth2.googleapis.com" ||
+            host == "consent.youtube.com" ||
+            host == "consent.google.com"
     }
 
     private fun matchesDomainSet(host: String, set: Set<String>): Boolean {

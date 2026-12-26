@@ -2,6 +2,8 @@ package com.example.browser
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.Uri
+import android.os.Build
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -14,12 +16,17 @@ import androidx.webkit.WebViewFeature
 /**
  * Custom WebView that preserves media playback and timers when the window is hidden
  * (e.g., screen off or switched to another app) whenever background playback is enabled.
+ * Configured for crisp 1:1 native mobile rendering (especially YouTube) and durable sign-in cookies.
  */
 @SuppressLint("SetJavaScriptEnabled")
 class BackgroundWebView(context: Context) : WebView(context) {
 
     @Volatile
     var keepAliveInBackground: Boolean = true
+
+    private val cleanMobileUserAgent: String = buildCleanMobileUserAgent(context)
+    private var desktopModeEnabled: Boolean = false
+    private var blockThirdPartySetting: Boolean = true
 
     init {
         setLayerType(View.LAYER_TYPE_HARDWARE, null)
@@ -31,8 +38,10 @@ class BackgroundWebView(context: Context) : WebView(context) {
             domStorageEnabled = true
             databaseEnabled = true
             mediaPlaybackRequiresUserGesture = false
+            // True mobile viewport at native 1:1 scale so YouTube player & search aren't tiny/zoomed out
             useWideViewPort = true
-            loadWithOverviewMode = true
+            loadWithOverviewMode = false
+            textZoom = 100
             setSupportZoom(true)
             builtInZoomControls = true
             displayZoomControls = false
@@ -44,19 +53,20 @@ class BackgroundWebView(context: Context) : WebView(context) {
             allowUniversalAccessFromFileURLs = false
             @Suppress("DEPRECATION")
             saveFormData = false
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 safeBrowsingEnabled = true
             }
             javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(false)
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             cacheMode = WebSettings.LOAD_DEFAULT
-            userAgentString = MOBILE_USER_AGENT
+            userAgentString = cleanMobileUserAgent
         }
 
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
-            setAcceptThirdPartyCookies(this@BackgroundWebView, false)
+            // Keep YouTube/Google auth cookies functional from initial load; per-site policy refines below
+            setAcceptThirdPartyCookies(this@BackgroundWebView, true)
             flush()
         }
 
@@ -66,16 +76,29 @@ class BackgroundWebView(context: Context) : WebView(context) {
     }
 
     fun applyDesktopMode(enabled: Boolean) {
-        val targetUa = if (enabled) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
+        desktopModeEnabled = enabled
+        val targetUa = if (enabled) DESKTOP_USER_AGENT else cleanMobileUserAgent
         if (settings.userAgentString != targetUa) {
             settings.userAgentString = targetUa
             settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
+            settings.loadWithOverviewMode = enabled
+            settings.textZoom = 100
         }
     }
 
-    fun applyThirdPartyCookies(blockThirdParty: Boolean) {
-        CookieManager.getInstance().setAcceptThirdPartyCookies(this, !blockThirdParty)
+    fun applyThirdPartyCookies(blockThirdParty: Boolean, currentUrl: String? = url) {
+        blockThirdPartySetting = blockThirdParty
+        val allowThirdParty = !blockThirdParty || isAuthEcosystemUrl(currentUrl)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(this, allowThirdParty)
+    }
+
+    /**
+     * Re-evaluates cookie policy per navigation so Google/YouTube sign-in sessions and search
+     * suggestions never break or log out while third-party trackers stay blocked elsewhere.
+     */
+    fun syncCookiePolicyForUrl(targetUrl: String?) {
+        val allowThirdParty = !blockThirdPartySetting || isAuthEcosystemUrl(targetUrl)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(this, allowThirdParty)
     }
 
     fun installDocumentStartScript(script: String) {
@@ -154,9 +177,32 @@ class BackgroundWebView(context: Context) : WebView(context) {
     }
 
     companion object {
-        const val MOBILE_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36"
         const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Safari/537.36"
+
+        /**
+         * Derives a clean Chrome Mobile user agent from the device's real Chromium WebView version,
+         * removing only `; wv` and `Version/x.x` so Google Sign-In and native mobile YouTube work seamlessly.
+         */
+        fun buildCleanMobileUserAgent(context: Context): String {
+            return runCatching {
+                val raw = WebSettings.getDefaultUserAgent(context)
+                raw.replace("; wv)", ")")
+                    .replace(Regex("""Version/\d+\.\d+\s+"""), "")
+                    .trim()
+            }.getOrElse {
+                "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            }
+        }
+
+        fun isAuthEcosystemUrl(url: String?): Boolean {
+            if (url.isNullOrBlank()) return true
+            val host = runCatching { Uri.parse(url).host?.lowercase().orEmpty() }.getOrDefault("")
+            return host.endsWith("youtube.com") ||
+                host.endsWith("youtu.be") ||
+                host.endsWith("google.com") ||
+                host.endsWith("googleusercontent.com") ||
+                host.endsWith("gstatic.com")
+        }
     }
 }

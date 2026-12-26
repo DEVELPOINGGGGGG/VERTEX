@@ -632,10 +632,13 @@ object DefaultBlockRules {
                   const cloned = response.clone();
                   const data = await cloned.json();
                   pruneAds(data, 0);
+                  const newHeaders = new Headers(response.headers);
+                  newHeaders.delete('content-encoding');
+                  newHeaders.delete('content-length');
                   return new Response(JSON.stringify(data), {
                     status: response.status,
                     statusText: response.statusText,
-                    headers: response.headers
+                    headers: newHeaders
                   });
                 } catch (e) {}
               }
@@ -643,7 +646,7 @@ object DefaultBlockRules {
             };
           }
 
-          // 5. YouTube Ad-Free Engine
+          // 5. YouTube Ad-Free & Native App Experience Engine
           const AD_KEYS = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams', 'adBreakParams'];
           function pruneAds(obj, depth) {
             if (!obj || typeof obj !== 'object' || depth > 5) return obj;
@@ -665,73 +668,119 @@ object DefaultBlockRules {
             return obj;
           }
 
-          if (IS_YT && YT_SHIELD) {
-            const origParse = JSON.parse;
-            JSON.parse = function(text, reviver) {
-              const res = origParse.call(this, text, reviver);
-              try {
-                if (res && typeof res === 'object' && (res.adPlacements || res.playerAds || res.adSlots)) {
-                  pruneAds(res, 0);
-                }
-              } catch (e) {}
-              return res;
-            };
-
+          if (IS_YT) {
             try {
               let _ytInitPlayer = window.ytInitialPlayerResponse;
               Object.defineProperty(window, 'ytInitialPlayerResponse', {
                 get: () => _ytInitPlayer,
-                set: (v) => { _ytInitPlayer = pruneAds(v, 0); },
+                set: (v) => { _ytInitPlayer = YT_SHIELD ? pruneAds(v, 0) : v; },
                 configurable: true
               });
             } catch (e) {}
 
-            const ytCss = `
-              ytm-promoted-sparkles-web-renderer,
-              ytm-promoted-sparkles-text-search-renderer,
-              ytm-promoted-video-renderer,
-              ytm-ad-slot-renderer,
-              ytm-in-feed-ad-layout-renderer,
-              ytm-companion-ad-renderer,
-              ytm-banner-promo-renderer,
-              ytm-statement-banner-renderer,
-              ytm-search-pyv-renderer,
-              ytm-display-ad-renderer,
-              ytm-brand-video-shelf-renderer,
-              ytd-ad-slot-renderer,
-              ytd-in-feed-ad-layout-renderer,
-              ytd-promoted-sparkles-web-renderer,
-              ytd-display-ad-renderer,
-              ytd-banner-promo-renderer,
-              ytd-statement-banner-renderer,
-              ytd-player-legacy-desktop-watch-ads-renderer,
-              #masthead-ad,
-              .ytp-ad-module,
-              .ytp-ad-overlay-container,
-              .ytp-ad-message-container,
-              .ytp-ad-image-overlay,
-              .video-ads,
-              .ad-container,
-              .ad-div,
-              [layout="display-ad"],
-              [target-id="engagement-panel-ads"] {
-                display: none !important;
-                visibility: hidden !important;
-                height: 0 !important;
-                min-height: 0 !important;
-                max-height: 0 !important;
-                opacity: 0 !important;
-                pointer-events: none !important;
+            const ytAdCss = YT_SHIELD ? (
+              'ytm-promoted-sparkles-web-renderer,' +
+              'ytm-promoted-sparkles-text-search-renderer,' +
+              'ytm-promoted-video-renderer,' +
+              'ytm-ad-slot-renderer,' +
+              'ytm-in-feed-ad-layout-renderer,' +
+              'ytm-companion-ad-renderer,' +
+              'ytm-banner-promo-renderer,' +
+              'ytm-statement-banner-renderer,' +
+              'ytm-search-pyv-renderer,' +
+              'ytm-display-ad-renderer,' +
+              'ytm-brand-video-shelf-renderer,' +
+              'ytm-app-promo-renderer,' +
+              'ytm-upsell-dialog-renderer,' +
+              'ytm-mealbar-promo-renderer,' +
+              'ytd-ad-slot-renderer,' +
+              'ytd-in-feed-ad-layout-renderer,' +
+              'ytd-promoted-sparkles-web-renderer,' +
+              'ytd-display-ad-renderer,' +
+              'ytd-banner-promo-renderer,' +
+              'ytd-statement-banner-renderer,' +
+              'ytd-player-legacy-desktop-watch-ads-renderer,' +
+              '#masthead-ad,' +
+              '.ytp-ad-module,' +
+              '.ytp-ad-overlay-container,' +
+              '.ytp-ad-message-container,' +
+              '.ytp-ad-image-overlay,' +
+              '.video-ads,' +
+              '.ad-container,' +
+              '.ad-div,' +
+              '[layout="display-ad"],' +
+              '[target-id="engagement-panel-ads"] {' +
+              ' display: none !important; visibility: hidden !important; height: 0 !important;' +
+              ' min-height: 0 !important; max-height: 0 !important; opacity: 0 !important; pointer-events: none !important; }'
+            ) : '';
+
+            const ytCss = ytAdCss + `
+
+              /* Full-width crisp YouTube mobile video player */
+              html, body {
+                max-width: 100vw !important;
+                overflow-x: hidden !important;
               }
+              #player-container-id,
+              .player-container,
+              #movie_player,
+              .html5-video-player {
+                width: 100% !important;
+                max-width: 100vw !important;
+              }
+              #player-container-id .player-size,
+              .player-container .player-size {
+                width: 100% !important;
+                padding-bottom: 56.25% !important;
+              }
+              #movie_player video,
+              .html5-video-player video {
+                width: 100% !important;
+                height: 100% !important;
+                object-fit: contain !important;
+              }
+
+              /* Keep YouTube search autocomplete suggestions above feed without forcing closed lists open */
+              .sbdd_a,
+              .sbsb_a,
+              .searchbox-dropdown,
+              ytm-searchbox-suggestions,
+              .ytSearchboxComponentSuggestionsContainer {
+                z-index: 2147483630 !important;
+              }
+
+              /* Clean YouTube-app search spacing & prevent crammed/overlapping action icons */
+              ytm-search ytm-video-with-context-renderer,
+              ytm-search ytm-compact-video-renderer,
+              ytm-item-section-renderer ytm-video-with-context-renderer,
+              ytm-item-section-renderer ytm-compact-video-renderer {
+                display: block !important;
+                margin-bottom: 16px !important;
+                padding-bottom: 8px !important;
+              }
+              ytm-video-with-context-renderer .details,
+              ytm-compact-video-renderer .compact-media-item-metadata {
+                padding: 8px 12px 4px 12px !important;
+              }
+              ytm-video-with-context-renderer ytm-menu-renderer,
+              ytm-compact-video-renderer ytm-menu-renderer {
+                flex-shrink: 0 !important;
+                margin-left: 4px !important;
+              }
+              ytm-search ytm-media-item .media-item-thumbnail-container,
+              ytm-video-with-context-renderer .media-item-thumbnail-container {
+                width: 100% !important;
+              }
+
               #vortex-yt-dl-btn {
                 position: fixed;
-                right: 14px;
-                bottom: 84px;
-                z-index: 2147483640;
+                right: 12px;
+                bottom: 74px;
+                z-index: 2147483620;
                 display: flex;
                 align-items: center;
                 gap: 6px;
-                padding: 10px 14px;
+                padding: 9px 13px;
                 border-radius: 999px;
                 border: 1px solid rgba(255, 138, 80, 0.55);
                 background: linear-gradient(135deg, rgba(255, 87, 34, 0.94), rgba(230, 74, 25, 0.94));
@@ -753,41 +802,43 @@ object DefaultBlockRules {
             injectCss('vortex-yt-cosmetic', ytCss);
             document.addEventListener('DOMContentLoaded', () => injectCss('vortex-yt-cosmetic', ytCss));
 
-            function checkAndSkipAds() {
-              const player = document.querySelector('#movie_player, .html5-video-player');
-              const video = document.querySelector('video');
-              if (player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'))) {
-                const skipBtn = document.querySelector(
-                  '.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, .videoAdUiSkipButton'
-                );
-                if (skipBtn) skipBtn.click();
-                if (video) {
-                  video.muted = true;
-                  if (Number.isFinite(video.duration) && video.duration > 0) {
-                    video.currentTime = video.duration;
-                  } else {
-                    video.playbackRate = 16.0;
+            if (YT_SHIELD) {
+              function checkAndSkipAds() {
+                const player = document.querySelector('#movie_player, .html5-video-player');
+                const video = document.querySelector('video');
+                if (player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'))) {
+                  const skipBtn = document.querySelector(
+                    '.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, .videoAdUiSkipButton'
+                  );
+                  if (skipBtn) skipBtn.click();
+                  if (video) {
+                    video.muted = true;
+                    if (Number.isFinite(video.duration) && video.duration > 0) {
+                      video.currentTime = video.duration;
+                    } else {
+                      video.playbackRate = 16.0;
+                    }
                   }
+                  if (window.VortexBridge) window.VortexBridge.onJsAdBlocked('yt-video-ad-skipped');
+                } else if (video && video.playbackRate > 4.0) {
+                  video.playbackRate = 1.0;
                 }
-                if (window.VortexBridge) window.VortexBridge.onJsAdBlocked('yt-video-ad-skipped');
-              } else if (video && video.playbackRate > 4.0) {
-                video.playbackRate = 1.0;
-              }
 
-              const confirmBtn = document.querySelector('ytm-confirm-dialog-renderer button, tp-yt-paper-dialog #confirm-button button');
-              if (confirmBtn && /continue watching/i.test(document.body?.innerText || '')) {
-                confirmBtn.click();
+                const confirmBtn = document.querySelector('ytm-confirm-dialog-renderer button, tp-yt-paper-dialog #confirm-button button');
+                if (confirmBtn && /continue watching/i.test(document.body?.innerText || '')) {
+                  confirmBtn.click();
+                }
               }
+              setInterval(checkAndSkipAds, 450);
+
+              setInterval(() => {
+                document.querySelectorAll('ytm-reel-video-renderer').forEach(reel => {
+                  if (reel.querySelector('ytm-ad-slot-renderer, .ad-badge, [aria-label*="Sponsored"]')) {
+                    reel.style.display = 'none';
+                  }
+                });
+              }, 900);
             }
-            setInterval(checkAndSkipAds, 450);
-
-            setInterval(() => {
-              document.querySelectorAll('ytm-reel-video-renderer').forEach(reel => {
-                if (reel.querySelector('ytm-ad-slot-renderer, .ad-badge, [aria-label*="Sponsored"]')) {
-                  reel.style.display = 'none';
-                }
-              });
-            }, 900);
           }
 
           // 6. Floating Download MP4 button on YouTube watch & Shorts pages

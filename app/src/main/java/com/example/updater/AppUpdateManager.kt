@@ -417,6 +417,7 @@ class AppUpdateManager(private val context: Context) {
     }
 
     fun launchApkInstaller(uri: Uri): Boolean {
+        runCatching { android.webkit.CookieManager.getInstance().flush() }
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, APK_MIME_TYPE)
             clipData = ClipData.newRawUri("Vortex Update APK", uri)
