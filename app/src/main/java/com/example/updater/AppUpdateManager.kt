@@ -90,12 +90,23 @@ class AppUpdateManager(private val context: Context) {
                 }
 
                 val row = arr.getJSONObject(0)
-                val remoteVersion = row.optString("version").trim().removePrefix("v")
+                val remoteVersion = row.optString("version")
+                    .ifBlank { row.optString("version_name") }
+                    .ifBlank { row.optString("latest_version") }
+                    .ifBlank { row.optString("app_version") }
+                    .trim().removePrefix("v")
                 val currentVersion = BuildConfig.VERSION_NAME.trim().removePrefix("v")
                 val githubRepo = row.optString("github_repo").trim()
-                var apkUrl = row.optString("apk_url").trim()
-                var whatsNew = row.optString("whats_new").trim()
+                    .ifBlank { DEFAULT_GITHUB_REPO }
+                var apkUrl = row.optString("apk_url")
+                    .ifBlank { row.optString("download_url") }
+                    .trim()
+                var whatsNew = row.optString("whats_new")
+                    .ifBlank { row.optString("release_notes") }
+                    .ifBlank { row.optString("changelog") }
+                    .trim()
                 var githubPageUrl = row.optString("github_url").trim()
+                    .ifBlank { "https://github.com/$githubRepo/releases/latest" }
 
                 if (compareVersions(remoteVersion, currentVersion) <= 0) {
                     _availableUpdate.value = null
@@ -109,6 +120,9 @@ class AppUpdateManager(private val context: Context) {
                         if (apkUrl.isBlank()) apkUrl = gh.apkUrl
                         if (whatsNew.isBlank()) whatsNew = gh.notes
                         if (githubPageUrl.isBlank()) githubPageUrl = gh.htmlUrl
+                    }
+                    if (apkUrl.isBlank()) {
+                        apkUrl = "https://github.com/$githubRepo/raw/main/app-debug.apk"
                     }
                 }
 
