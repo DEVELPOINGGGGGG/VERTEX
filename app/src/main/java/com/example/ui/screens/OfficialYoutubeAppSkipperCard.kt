@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material3.Button
@@ -63,6 +64,9 @@ fun OfficialYoutubeAppSkipperCard(modifier: Modifier = Modifier) {
     var autoMuteEnabled by remember {
         mutableStateOf(YoutubeAdSkipAccessibilityService.isAutoMuteEnabled(context))
     }
+    var screenOffHandoffEnabled by remember {
+        mutableStateOf(YoutubeAdSkipAccessibilityService.isScreenOffHandoffEnabled(context))
+    }
     var skippedCount by remember {
         mutableIntStateOf(YoutubeAdSkipAccessibilityService.getSkippedCount(context))
     }
@@ -72,6 +76,7 @@ fun OfficialYoutubeAppSkipperCard(modifier: Modifier = Modifier) {
             if (event == Lifecycle.Event.ON_RESUME) {
                 isServiceActive = YoutubeAdSkipAccessibilityService.isEnabled(context)
                 autoMuteEnabled = YoutubeAdSkipAccessibilityService.isAutoMuteEnabled(context)
+                screenOffHandoffEnabled = YoutubeAdSkipAccessibilityService.isScreenOffHandoffEnabled(context)
                 skippedCount = YoutubeAdSkipAccessibilityService.getSkippedCount(context)
             }
         }
@@ -180,6 +185,40 @@ fun OfficialYoutubeAppSkipperCard(modifier: Modifier = Modifier) {
                 )
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Headphones,
+                    contentDescription = null,
+                    tint = if (screenOffHandoffEnabled) VortexTeal else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Play in background on screen off",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "When you lock your phone in YouTube, Vortex opens the video at that time & plays audio",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = screenOffHandoffEnabled,
+                    onCheckedChange = { enabled ->
+                        screenOffHandoffEnabled = enabled
+                        YoutubeAdSkipAccessibilityService.setScreenOffHandoffEnabled(context, enabled)
+                    },
+                    colors = SwitchDefaults.colors(checkedTrackColor = VortexTeal),
+                    modifier = Modifier.testTag("yt_app_screen_off_handoff_switch")
+                )
+            }
+
             Button(
                 onClick = { YoutubeAdSkipAccessibilityService.openAccessibilitySettings(context) },
                 colors = ButtonDefaults.buttonColors(
@@ -205,7 +244,7 @@ fun OfficialYoutubeAppSkipperCard(modifier: Modifier = Modifier) {
             }
 
             Text(
-                text = "Android blocks other apps from removing unskippable ads inside the official YouTube app, so this helper auto-taps Skip & mutes ads instead. On Android 13+, if the toggle is greyed out, open App Info → ⋮ → Allow restricted settings first. For 100% zero-ad playback, use Vortex's built-in YouTube mode.",
+                text = "Screen-off handoff watches only the official YouTube app while enabled. When you lock the screen during playback, Vortex opens that video & continues ad-free audio in the background (you can also tap Share → Vortex inside YouTube for an instant exact link). On Android 13+, if Accessibility is greyed out, open App Info → ⋮ → Allow restricted settings first.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

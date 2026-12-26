@@ -137,10 +137,12 @@ class BackgroundWebView(context: Context) : WebView(context) {
         private val onMediaStateChangedCb: (
             playing: Boolean,
             title: String,
+            artist: String,
             host: String,
             durationSec: Int,
             positionSec: Int,
-            pageUrl: String
+            pageUrl: String,
+            thumbnailUrl: String
         ) -> Unit
     ) {
         @JavascriptInterface
@@ -172,7 +174,21 @@ class BackgroundWebView(context: Context) : WebView(context) {
             positionSec: Int,
             pageUrl: String
         ) {
-            onMediaStateChangedCb(playing, title, host, durationSec, positionSec, pageUrl)
+            onMediaStateChangedCb(playing, title, "", host, durationSec, positionSec, pageUrl, "")
+        }
+
+        @JavascriptInterface
+        fun onMediaStateChangedRich(
+            playing: Boolean,
+            title: String,
+            artist: String,
+            host: String,
+            durationSec: Int,
+            positionSec: Int,
+            pageUrl: String,
+            thumbnailUrl: String
+        ) {
+            onMediaStateChangedCb(playing, title, artist, host, durationSec, positionSec, pageUrl, thumbnailUrl)
         }
     }
 

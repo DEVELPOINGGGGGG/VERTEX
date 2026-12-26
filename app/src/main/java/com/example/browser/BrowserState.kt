@@ -73,10 +73,12 @@ data class DownloadSheetState(
 data class BackgroundMediaState(
     val isPlaying: Boolean = false,
     val title: String = "",
+    val artist: String = "",
     val host: String = "",
     val durationSec: Int = 0,
     val positionSec: Int = 0,
-    val pageUrl: String = ""
+    val pageUrl: String = "",
+    val thumbnailUrl: String = ""
 )
 
 val DEFAULT_FORMAT_OPTIONS: List<VideoFormatOption> = listOf(

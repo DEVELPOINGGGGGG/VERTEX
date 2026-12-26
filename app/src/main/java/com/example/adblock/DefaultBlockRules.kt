@@ -904,11 +904,56 @@ object DefaultBlockRules {
           }
 
           function getVideoTitle() {
-            const el = document.querySelector(
-              'h1.ytd-watch-metadata yt-formatted-string, .slim-video-information-title, h2.slim-video-information-title, h1'
-            );
-            const t = (el && el.textContent ? el.textContent.trim() : '') || document.title.replace(/\s*-\s*YouTube$/i, '').trim();
-            return t || 'YouTube Video';
+            const msTitle = (navigator.mediaSession && navigator.mediaSession.metadata && navigator.mediaSession.metadata.title)
+              ? String(navigator.mediaSession.metadata.title).trim()
+              : '';
+            if (msTitle && msTitle.toLowerCase() !== 'youtube') return msTitle;
+
+            const selectors = [
+              'h2.slim-video-information-title',
+              '.slim-video-information-title',
+              'ytm-slim-video-metadata-section-renderer h2',
+              'h1.ytd-watch-metadata yt-formatted-string',
+              'ytm-reel-player-header-renderer .reel-player-header-title',
+              '.reel-player-header-renderer h2',
+              'meta[property="og:title"]',
+              'meta[name="title"]'
+            ];
+            for (let i = 0; i < selectors.length; i++) {
+              const el = document.querySelector(selectors[i]);
+              if (!el) continue;
+              const val = (el.tagName === 'META' ? el.getAttribute('content') : el.textContent) || '';
+              const cleaned = val.trim();
+              if (cleaned && cleaned.toLowerCase() !== 'youtube') return cleaned;
+            }
+            const docTitle = (document.title || '').replace(/\s*-\s*YouTube$/i, '').replace(/^\(\d+\)\s*/, '').trim();
+            return (docTitle && docTitle.toLowerCase() !== 'youtube') ? docTitle : 'YouTube Video';
+          }
+
+          function getVideoPublisher() {
+            const msArtist = (navigator.mediaSession && navigator.mediaSession.metadata && navigator.mediaSession.metadata.artist)
+              ? String(navigator.mediaSession.metadata.artist).trim()
+              : '';
+            if (msArtist) return msArtist;
+
+            const selectors = [
+              'ytm-slim-owner-renderer .slim-owner-channel-name',
+              '.slim-owner-channel-name',
+              'ytm-slim-owner-renderer .ytm-badge-and-byline-item-byline',
+              '#owner #channel-name a',
+              '.ytd-channel-name a',
+              'ytm-reel-player-header-renderer .reel-player-header-channel-name',
+              'link[itemprop="name"]',
+              'meta[itemprop="author"]'
+            ];
+            for (let i = 0; i < selectors.length; i++) {
+              const el = document.querySelector(selectors[i]);
+              if (!el) continue;
+              const val = (el.tagName === 'META' || el.tagName === 'LINK') ? el.getAttribute('content') : el.textContent;
+              const cleaned = (val || '').trim();
+              if (cleaned) return cleaned;
+            }
+            return IS_YT ? 'YouTube' : location.hostname.replace(/^(www|m)\./i, '');
           }
 
           function getVideoId() {
@@ -919,6 +964,24 @@ object DefaultBlockRules {
               if (u.pathname.startsWith('/live/')) return u.pathname.split('/live/')[1].split('/')[0];
             } catch (e) {}
             return '';
+          }
+
+          function getVideoThumbnail() {
+            try {
+              const art = navigator.mediaSession && navigator.mediaSession.metadata && navigator.mediaSession.metadata.artwork;
+              if (Array.isArray(art) && art.length > 0) {
+                const sorted = art.slice().sort((a, b) => {
+                  const aw = parseInt((a.sizes || '0').split('x')[0], 10) || 0;
+                  const bw = parseInt((b.sizes || '0').split('x')[0], 10) || 0;
+                  return bw - aw;
+                });
+                if (sorted[0] && sorted[0].src) return String(sorted[0].src);
+              }
+            } catch (e) {}
+            const vid = getVideoId();
+            if (vid) return 'https://i.ytimg.com/vi/' + vid + '/hqdefault.jpg';
+            const og = document.querySelector('meta[property="og:image"]');
+            return (og && og.getAttribute('content')) || '';
           }
 
           function updateDownloadButton() {
@@ -944,32 +1007,90 @@ object DefaultBlockRules {
             host.appendChild(btn);
           }
 
-          // 7. Bridge video playback state to native Android MediaPlaybackService
+          // 7. Bridge active video playback state to native Android MediaPlaybackService
+          let lastActiveVideo = null;
           let lastStateKey = '';
-          function reportMediaState() {
-            const video = document.querySelector('video');
+          let lastReportAt = 0;
+
+          function getActiveVideo() {
+            const videos = Array.from(document.querySelectorAll('video'));
+            if (videos.length === 0) return null;
+            const playing = videos.find(v => !v.paused && !v.ended && v.readyState > 0);
+            if (playing) {
+              lastActiveVideo = playing;
+              return playing;
+            }
+            if (lastActiveVideo && document.contains(lastActiveVideo)) {
+              return lastActiveVideo;
+            }
+            const withDuration = videos.find(v => Number.isFinite(v.duration) && v.duration > 0);
+            return withDuration || videos[0];
+          }
+
+          function reportMediaState(force) {
+            const video = getActiveVideo();
             if (!video || !window.VortexBridge) return;
             const playing = !video.paused && !video.ended;
             const title = getVideoTitle();
-            const duration = Number.isFinite(video.duration) ? Math.floor(video.duration) : 0;
-            const position = Number.isFinite(video.currentTime) ? Math.floor(video.currentTime) : 0;
-            const key = playing + '|' + title + '|' + (duration > 0 ? 1 : 0);
-            if (key !== lastStateKey || (playing && position % 5 === 0)) {
+            const artist = getVideoPublisher();
+            const thumb = getVideoThumbnail();
+            const duration = Number.isFinite(video.duration) && video.duration > 0 ? Math.floor(video.duration) : 0;
+            const position = Number.isFinite(video.currentTime) && video.currentTime >= 0 ? Math.floor(video.currentTime) : 0;
+            const key = playing + '|' + title + '|' + artist + '|' + duration + '|' + thumb;
+            const now = Date.now();
+            if (force || key !== lastStateKey || (playing && now - lastReportAt >= 1000)) {
               lastStateKey = key;
-              window.VortexBridge.onMediaStateChanged(playing, title, location.hostname, duration, position, location.href);
+              lastReportAt = now;
+              if (window.VortexBridge.onMediaStateChangedRich) {
+                window.VortexBridge.onMediaStateChangedRich(playing, title, artist, location.hostname, duration, position, location.href, thumb);
+              } else {
+                window.VortexBridge.onMediaStateChanged(playing, title, location.hostname, duration, position, location.href);
+              }
             }
           }
 
           window.__vortexMediaControl = function(action) {
-            const video = document.querySelector('video');
+            const video = getActiveVideo();
             if (!video) return;
-            if (action === 'play') video.play().catch(() => {});
-            else if (action === 'pause') video.pause();
-            else if (action === 'toggle') { if (video.paused) video.play().catch(() => {}); else video.pause(); }
-            else if (action === 'fwd') video.currentTime = Math.min((video.duration || 999999), video.currentTime + 10);
-            else if (action === 'rew') video.currentTime = Math.max(0, video.currentTime - 10);
-            setTimeout(reportMediaState, 120);
+            if (action === 'play') {
+              video.play().catch(() => {});
+            } else if (action === 'pause') {
+              video.pause();
+            } else if (action === 'toggle') {
+              if (video.paused || video.ended) video.play().catch(() => {});
+              else video.pause();
+            } else if (action === 'fwd') {
+              const target = Number.isFinite(video.duration) && video.duration > 0
+                ? Math.min(video.duration, video.currentTime + 10)
+                : video.currentTime + 10;
+              video.currentTime = target;
+            } else if (action === 'rew') {
+              video.currentTime = Math.max(0, video.currentTime - 10);
+            } else if (action && action.startsWith('seek:')) {
+              const sec = parseFloat(action.slice(5));
+              if (Number.isFinite(sec) && sec >= 0) {
+                video.currentTime = Number.isFinite(video.duration) && video.duration > 0
+                  ? Math.min(video.duration, sec)
+                  : sec;
+              }
+            }
+            setTimeout(() => reportMediaState(true), 80);
           };
+
+          ['play', 'playing', 'pause', 'ended', 'seeked', 'durationchange', 'loadedmetadata'].forEach(evtName => {
+            document.addEventListener(evtName, (e) => {
+              if (e.target && e.target.tagName === 'VIDEO') {
+                lastActiveVideo = e.target;
+                reportMediaState(true);
+              }
+            }, true);
+          });
+          document.addEventListener('timeupdate', (e) => {
+            if (e.target && e.target.tagName === 'VIDEO' && Date.now() - lastReportAt >= 1000) {
+              lastActiveVideo = e.target;
+              reportMediaState(false);
+            }
+          }, true);
 
           window.__vortexUpdateUi = function() {
             updateDownloadButton();
@@ -978,6 +1099,7 @@ object DefaultBlockRules {
             } else if (window.VortexBridge && IS_YT) {
               window.VortexBridge.onVideoCleared();
             }
+            reportMediaState(true);
           };
 
           let lastHref = location.href;
@@ -988,8 +1110,8 @@ object DefaultBlockRules {
             } else {
               updateDownloadButton();
             }
-            reportMediaState();
-          }, 700);
+            reportMediaState(false);
+          }, 1000);
 
           document.addEventListener('DOMContentLoaded', () => {
             window.__vortexUpdateUi();

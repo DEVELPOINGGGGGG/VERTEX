@@ -131,6 +131,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _isStandaloneYoutubeMode = MutableStateFlow(false)
     val isStandaloneYoutubeMode: StateFlow<Boolean> = _isStandaloneYoutubeMode.asStateFlow()
 
+    @Volatile
+    private var lastMediaTabId: String? = null
+    @Volatile
+    private var pendingHandoffAutoPlay: Boolean = false
+    @Volatile
+    private var pendingHandoffStartSec: Long = 0L
+
     init {
         viewModelScope.launch(Dispatchers.IO) {
             if (repo.getFilterLists().isEmpty()) {
@@ -144,11 +151,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             updateManager.checkForUpdates(manualCheck = false)
         }
 
-        MediaControlBus.onCommand = { action ->
-            val active = activeWebView()
-            active?.post {
-                active.evaluateJavascript(
-                    "if(window.__vortexMediaControl) window.__vortexMediaControl('$action');",
+        MediaControlBus.onCommand = { rawAction ->
+            val safeAction = rawAction.filter { it.isLetterOrDigit() || it == ':' || it == '.' }
+            val target = lastMediaTabId?.let { webViews[it] } ?: activeWebView()
+            target?.post {
+                target.evaluateJavascript(
+                    "if(window.__vortexMediaControl) window.__vortexMediaControl('$safeAction');",
                     null
                 )
             }
@@ -208,36 +216,40 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 onJsAdBlockedCb = { _ ->
                     wv.post { recordBlockedOnTab(tabId, isTracker = false) }
                 },
-                onMediaStateChangedCb = { playing, title, host, durationSec, positionSec, pageUrl ->
+                onMediaStateChangedCb = { playing, title, artist, host, durationSec, positionSec, pageUrl, thumbnailUrl ->
                     wv.post {
+                        lastMediaTabId = tabId
+                        val resolvedTitle = title.ifBlank {
+                            _mediaState.value.title.ifBlank { "YouTube Video" }
+                        }
+                        val resolvedArtist = artist.ifBlank {
+                            host.removePrefix("m.").removePrefix("www.")
+                        }
+                        val resolvedThumb = thumbnailUrl.ifBlank {
+                            val vid = extractYoutubeId(pageUrl)
+                            if (vid.isNotBlank()) "https://i.ytimg.com/vi/$vid/hqdefault.jpg" else ""
+                        }
                         _mediaState.value = BackgroundMediaState(
                             isPlaying = playing,
-                            title = title,
+                            title = resolvedTitle,
+                            artist = resolvedArtist,
                             host = host,
                             durationSec = durationSec,
                             positionSec = positionSec,
-                            pageUrl = pageUrl
+                            pageUrl = pageUrl,
+                            thumbnailUrl = resolvedThumb
                         )
-                        if (settings.value.backgroundPlayEnabled && (playing || _mediaState.value.title.isNotBlank())) {
-                            if (playing) {
-                                MediaPlaybackService.update(
-                                    context = app,
-                                    title = title.ifBlank { "YouTube" },
-                                    host = host.removePrefix("m.").removePrefix("www."),
-                                    isPlaying = true,
-                                    durationSec = durationSec.toLong(),
-                                    positionSec = positionSec.toLong()
-                                )
-                            } else {
-                                MediaPlaybackService.update(
-                                    context = app,
-                                    title = title.ifBlank { "YouTube" },
-                                    host = host.removePrefix("m.").removePrefix("www."),
-                                    isPlaying = false,
-                                    durationSec = durationSec.toLong(),
-                                    positionSec = positionSec.toLong()
-                                )
-                            }
+                        if (settings.value.backgroundPlayEnabled && (playing || resolvedTitle.isNotBlank())) {
+                            MediaPlaybackService.update(
+                                context = app,
+                                title = resolvedTitle,
+                                artist = resolvedArtist,
+                                host = host.removePrefix("m.").removePrefix("www."),
+                                isPlaying = playing,
+                                durationSec = durationSec.toLong(),
+                                positionSec = positionSec.toLong(),
+                                thumbnailUrl = resolvedThumb
+                            )
                         }
                     }
                 }
@@ -332,6 +344,38 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
                 injectShieldScript(view, targetUrl)
+                if (pendingHandoffAutoPlay && isYoutubeHost(targetUrl)) {
+                    pendingHandoffAutoPlay = false
+                    val seekSec = pendingHandoffStartSec
+                    pendingHandoffStartSec = 0L
+                    view?.evaluateJavascript(
+                        """
+                        (function() {
+                          var targetSec = $seekSec;
+                          var tries = 0;
+                          var timer = setInterval(function() {
+                            tries++;
+                            var v = document.querySelector('video');
+                            if (v) {
+                              try {
+                                v.muted = false;
+                                if (targetSec > 0 && Math.abs((v.currentTime || 0) - targetSec) > 3 && v.readyState >= 1) {
+                                  v.currentTime = targetSec;
+                                }
+                                var p = v.play();
+                                if (p && p.catch) p.catch(function(){});
+                                if (!v.paused) {
+                                  clearInterval(timer);
+                                }
+                              } catch (e) {}
+                            }
+                            if (tries > 40) clearInterval(timer);
+                          }, 300);
+                        })();
+                        """.trimIndent(),
+                        null
+                    )
+                }
                 runCatching { CookieManager.getInstance().flush() }
                 val isPrivate = _tabs.value.firstOrNull { it.id == tabId }?.isPrivate == true
                 if (!isPrivate && targetUrl.startsWith("http")) {
@@ -842,6 +886,55 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (!isYoutubeHost(currentUrl)) {
             navigateToUrl("https://m.youtube.com")
         }
+    }
+
+    /**
+     * Immediately opens a YouTube video (from screen-off handoff or Share → Vortex) inside the
+     * ad-free standalone WebView and starts background audio playback even if the screen is off.
+     */
+    fun startYoutubeHandoff(url: String, title: String, artist: String, startSec: Long) {
+        val cleanUrl = url.trim()
+        if (cleanUrl.isBlank()) return
+        val tabId = _activeTabId.value
+        lastMediaTabId = tabId
+        pendingHandoffAutoPlay = true
+        pendingHandoffStartSec = startSec.coerceAtLeast(0L)
+        _isStandaloneYoutubeMode.value = true
+        _activeScreen.value = ActiveScreen.BROWSER
+
+        val resolvedTitle = title.ifBlank { "YouTube Audio" }
+        val resolvedArtist = artist.ifBlank { "YouTube" }
+        val vid = extractYoutubeId(cleanUrl)
+        val thumb = if (vid.isNotBlank()) "https://i.ytimg.com/vi/$vid/hqdefault.jpg" else ""
+
+        _mediaState.value = BackgroundMediaState(
+            isPlaying = true,
+            title = resolvedTitle,
+            artist = resolvedArtist,
+            host = "m.youtube.com",
+            durationSec = 0,
+            positionSec = startSec.toInt().coerceAtLeast(0),
+            pageUrl = cleanUrl,
+            thumbnailUrl = thumb
+        )
+        MediaPlaybackService.update(
+            context = app,
+            title = resolvedTitle,
+            artist = resolvedArtist,
+            host = "m.youtube.com",
+            isPlaying = true,
+            durationSec = 0L,
+            positionSec = startSec.coerceAtLeast(0L),
+            thumbnailUrl = thumb
+        )
+
+        updateTab(tabId) {
+            it.copy(url = cleanUrl, title = resolvedTitle, isLoading = true, progress = 15)
+        }
+        val wv = getOrCreateWebView(app, tabId)
+        wv.keepAliveInBackground = true
+        wv.syncCookiePolicyForUrl(cleanUrl)
+        wv.loadUrl(cleanUrl)
     }
 
     fun exitStandaloneYoutubeMode() {
