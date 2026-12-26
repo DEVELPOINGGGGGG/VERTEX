@@ -1,5 +1,6 @@
 package com.example.updater
 
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -8,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Log
 import androidx.core.content.FileProvider
 import com.example.BuildConfig
@@ -36,20 +38,29 @@ data class AppUpdateInfo(
 
 sealed class UpdateDownloadState {
     data object Idle : UpdateDownloadState()
-    data class Downloading(val progressPercent: Int) : UpdateDownloadState()
-    data class Ready(val uri: Uri, val fileName: String) : UpdateDownloadState()
+    data class Downloading(
+        val progressPercent: Int?,
+        val downloadedBytes: Long = 0L,
+        val totalBytes: Long = -1L
+    ) : UpdateDownloadState()
+    data class NeedsInstallPermission(val installUri: Uri, val fileName: String) : UpdateDownloadState()
+    data class Ready(val installUri: Uri, val fileName: String, val savedToDownloads: Boolean) : UpdateDownloadState()
     data class Error(val message: String) : UpdateDownloadState()
 }
 
 /**
- * Checks Supabase (`public.app_updates`) and optionally GitHub Releases for newer APK versions.
+ * Checks Supabase (`public.app_updates`) and optionally GitHub Releases for newer APK versions,
+ * downloads the APK locally, validates it, requests "Install unknown apps" permission if needed,
+ * and hands it directly to the Android system Package Installer.
  * Uses only the public read-only Supabase publishable key — never embeds any secret/service key.
  */
 class AppUpdateManager(private val context: Context) {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 
     private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
@@ -60,6 +71,15 @@ class AppUpdateManager(private val context: Context) {
 
     private val _isChecking = MutableStateFlow(false)
     val isChecking: StateFlow<Boolean> = _isChecking.asStateFlow()
+
+    @Volatile
+    private var pendingInstallUri: Uri? = null
+    @Volatile
+    private var pendingInstallFileName: String? = null
+    @Volatile
+    private var pendingSavedToDownloads: Boolean = false
+    @Volatile
+    private var waitingForInstallPermission: Boolean = false
 
     suspend fun checkForUpdates(manualCheck: Boolean = false): String? = withContext(Dispatchers.IO) {
         if (_isChecking.value) return@withContext null
@@ -113,7 +133,7 @@ class AppUpdateManager(private val context: Context) {
                     return@withContext if (manualCheck) "App is up to date (v$currentVersion)" else null
                 }
 
-                // Optionally resolve APK & notes from GitHub Releases if repo is specified
+                // Resolve direct APK & release notes from GitHub Releases if repo is specified
                 if (githubRepo.isNotBlank() && apkUrl.isBlank()) {
                     val gh = fetchLatestGithubRelease(githubRepo)
                     if (gh != null) {
@@ -189,16 +209,23 @@ class AppUpdateManager(private val context: Context) {
             return@withContext
         }
 
-        // If link is not a direct APK file (e.g. a GitHub release webpage), open in system browser
+        // If the link is not a direct APK file (e.g. a GitHub releases page), open it in browser
         if (!targetUrl.contains(".apk", ignoreCase = true)) {
             openExternalUrl(targetUrl)
             _downloadState.value = UpdateDownloadState.Idle
             return@withContext
         }
 
-        _downloadState.value = UpdateDownloadState.Downloading(0)
-        val fileName = "Vortex-v${info.latestVersion}.apk"
-        val tempFile = File(context.cacheDir, fileName)
+        val safeVersion = info.latestVersion.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val fileName = "Vortex-v$safeVersion.apk"
+        val updatesDir = File(context.cacheDir, UPDATES_CACHE_DIR).apply { mkdirs() }
+        // Clean up older cached APKs before downloading the new one (never after launching installer)
+        updatesDir.listFiles()?.forEach { file ->
+            if (file.isFile) runCatching { file.delete() }
+        }
+        val apkFile = File(updatesDir, fileName)
+
+        _downloadState.value = UpdateDownloadState.Downloading(progressPercent = null, downloadedBytes = 0L, totalBytes = -1L)
 
         try {
             val req = Request.Builder()
@@ -206,60 +233,102 @@ class AppUpdateManager(private val context: Context) {
                 .header("User-Agent", "VortexBrowser/${BuildConfig.VERSION_NAME}")
                 .build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                val body = resp.body ?: error("Empty download")
+                if (!resp.isSuccessful) error("Server returned HTTP ${resp.code}")
+                val body = resp.body ?: error("Empty download response")
                 val total = body.contentLength()
                 var downloaded = 0L
+                var lastEmitTime = 0L
+                var lastPct = -1
+
                 body.byteStream().use { input ->
-                    tempFile.outputStream().use { out ->
-                        val buffer = ByteArray(16 * 1024)
+                    apkFile.outputStream().use { out ->
+                        val buffer = ByteArray(32 * 1024)
                         var read: Int
-                        var lastPct = -1
                         while (input.read(buffer).also { read = it } != -1) {
                             out.write(buffer, 0, read)
                             downloaded += read
+                            val now = System.currentTimeMillis()
                             if (total > 0) {
                                 val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
-                                if (pct != lastPct) {
+                                if (pct != lastPct && (now - lastEmitTime >= 60L || pct == 100)) {
                                     lastPct = pct
-                                    _downloadState.value = UpdateDownloadState.Downloading(pct)
+                                    lastEmitTime = now
+                                    _downloadState.value = UpdateDownloadState.Downloading(pct, downloaded, total)
                                 }
+                            } else if (now - lastEmitTime >= 150L) {
+                                lastEmitTime = now
+                                _downloadState.value = UpdateDownloadState.Downloading(null, downloaded, -1L)
                             }
                         }
                     }
                 }
             }
 
-            val savedUri = saveApkToDownloads(tempFile, fileName)
-            _downloadState.value = UpdateDownloadState.Ready(savedUri, fileName)
-            launchApkInstaller(savedUri)
+            if (!isValidApkFile(apkFile)) {
+                runCatching { apkFile.delete() }
+                error("Downloaded file is not a valid APK. Check the release link.")
+            }
+
+            // Best-effort copy into public Downloads/Vortex so the user can also find it manually
+            val savedToDownloads = runCatching {
+                saveCopyToDownloads(apkFile, fileName)
+                true
+            }.onFailure {
+                Log.w(TAG, "Optional Downloads copy failed: ${it.message}")
+            }.getOrDefault(false)
+
+            // Serve from internal cacheDir/updates via FileProvider for reliable system installation
+            val installUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile
+            )
+
+            installOrRequestPermission(installUri, fileName, savedToDownloads)
         } catch (e: Exception) {
             Log.e(TAG, "APK update download failed", e)
-            _downloadState.value = UpdateDownloadState.Error("Download failed. Opening link instead…")
-            openExternalUrl(targetUrl)
-        } finally {
-            runCatching { tempFile.delete() }
+            val msg = e.message?.takeIf { it.isNotBlank() } ?: "Download failed"
+            _downloadState.value = UpdateDownloadState.Error("$msg. Tap Retry or open in browser.")
         }
     }
 
-    private fun saveApkToDownloads(source: File, fileName: String): Uri {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+    private fun isValidApkFile(file: File): Boolean {
+        if (!file.exists() || file.length() < 1024L) return false
+        return runCatching {
+            file.inputStream().use { input ->
+                val header = ByteArray(4)
+                val read = input.read(header)
+                read == 4 &&
+                    header[0] == 0x50.toByte() && // 'P'
+                    header[1] == 0x4B.toByte() && // 'K'
+                    header[2] == 0x03.toByte() &&
+                    header[3] == 0x04.toByte()
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun saveCopyToDownloads(source: File, fileName: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
+                put(MediaStore.Downloads.MIME_TYPE, APK_MIME_TYPE)
                 put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Vortex")
                 put(MediaStore.Downloads.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                ?: error("Unable to save APK to Downloads")
-            resolver.openOutputStream(uri)?.use { out ->
-                source.inputStream().use { input -> input.copyTo(out) }
+                ?: error("Unable to create Downloads entry")
+            try {
+                resolver.openOutputStream(uri)?.use { out ->
+                    source.inputStream().use { input -> input.copyTo(out) }
+                } ?: error("Unable to open Downloads output stream")
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } catch (e: Exception) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw e
             }
-            values.clear()
-            values.put(MediaStore.Downloads.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
-            uri
         } else {
             @Suppress("DEPRECATION")
             val dir = File(
@@ -271,19 +340,97 @@ class AppUpdateManager(private val context: Context) {
             MediaScannerConnection.scanFile(
                 context,
                 arrayOf(dest.absolutePath),
-                arrayOf("application/vnd.android.package-archive"),
+                arrayOf(APK_MIME_TYPE),
                 null
             )
-            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", dest)
         }
     }
 
-    fun launchApkInstaller(uri: Uri) {
+    fun canInstallPackages(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    fun installOrRequestPermission(
+        installUri: Uri,
+        fileName: String,
+        savedToDownloads: Boolean = pendingSavedToDownloads
+    ) {
+        pendingInstallUri = installUri
+        pendingInstallFileName = fileName
+        pendingSavedToDownloads = savedToDownloads
+
+        if (!canInstallPackages()) {
+            waitingForInstallPermission = true
+            _downloadState.value = UpdateDownloadState.NeedsInstallPermission(installUri, fileName)
+            openInstallPermissionSettings()
+            return
+        }
+
+        waitingForInstallPermission = false
+        _downloadState.value = UpdateDownloadState.Ready(installUri, fileName, savedToDownloads)
+        val launched = launchApkInstaller(installUri)
+        if (!launched) {
+            _downloadState.value = UpdateDownloadState.Error("Could not open the Android installer. You can install manually from Downloads/Vortex/$fileName.")
+        }
+    }
+
+    /**
+     * Called when the app returns to the foreground (ON_RESUME).
+     * Automatically launches the APK installer right after the user grants "Install unknown apps".
+     */
+    fun resumePendingInstallIfPermitted() {
+        val uri = pendingInstallUri ?: return
+        val fileName = pendingInstallFileName ?: return
+        if (!waitingForInstallPermission) return
+        if (canInstallPackages()) {
+            waitingForInstallPermission = false
+            _downloadState.value = UpdateDownloadState.Ready(uri, fileName, pendingSavedToDownloads)
+            val launched = launchApkInstaller(uri)
+            if (!launched) {
+                _downloadState.value = UpdateDownloadState.Error("Could not open the Android installer. Tap Install Update or open Downloads/Vortex/$fileName.")
+            }
+        }
+    }
+
+    fun openInstallPermissionSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val started = runCatching { context.startActivity(intent) }.isSuccess
+            if (!started) {
+                _downloadState.value = UpdateDownloadState.Error(
+                    "Open Android Settings → Install unknown apps → allow Vortex to install updates."
+                )
+            }
+        }
+    }
+
+    fun launchApkInstaller(uri: Uri): Boolean {
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
+            setDataAndType(uri, APK_MIME_TYPE)
+            clipData = ClipData.newRawUri("Vortex Update APK", uri)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        runCatching { context.startActivity(intent) }
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.onFailure {
+            Log.e(TAG, "Failed to launch APK installer", it)
+        }.getOrDefault(false)
+    }
+
+    fun openExternalUpdateLink() {
+        val info = _availableUpdate.value ?: return
+        val url = info.apkUrl.ifBlank { info.githubUrl }
+        if (url.isNotBlank()) openExternalUrl(url)
     }
 
     private fun openExternalUrl(url: String) {
@@ -294,6 +441,7 @@ class AppUpdateManager(private val context: Context) {
     }
 
     fun dismissUpdate() {
+        waitingForInstallPermission = false
         _availableUpdate.value = null
         _downloadState.value = UpdateDownloadState.Idle
     }
@@ -301,6 +449,8 @@ class AppUpdateManager(private val context: Context) {
     companion object {
         private const val TAG = "AppUpdateManager"
         private const val DEFAULT_GITHUB_REPO = "DEVELPOINGGGGGG/VERTEX"
+        private const val UPDATES_CACHE_DIR = "updates"
+        private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
 
         /**
          * Compares two semantic version strings (e.g., "1.0.1" vs "1.0.0").

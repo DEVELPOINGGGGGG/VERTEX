@@ -18,8 +18,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,12 +46,14 @@ import com.example.ui.theme.VortexEmber
 import com.example.ui.theme.VortexTeal
 import com.example.updater.AppUpdateInfo
 import com.example.updater.UpdateDownloadState
+import java.util.Locale
 
 @Composable
 fun UpdateDialog(
     update: AppUpdateInfo,
     downloadState: UpdateDownloadState,
     onDownloadUpdate: () -> Unit,
+    onOpenDownloadPage: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val isDownloading = downloadState is UpdateDownloadState.Downloading
@@ -112,7 +116,7 @@ fun UpdateDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Icon(
-                                imageVector = Icons.Rounded.ArrowForward,
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                 contentDescription = null,
                                 tint = VortexTeal,
                                 modifier = Modifier.size(12.dp)
@@ -177,25 +181,72 @@ fun UpdateDialog(
                 when (downloadState) {
                     is UpdateDownloadState.Downloading -> {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            LinearProgressIndicator(
-                                progress = { downloadState.progressPercent / 100f },
-                                color = VortexEmber,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                            )
-                            Text(
-                                text = "Downloading update… ${downloadState.progressPercent}%",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = VortexEmber
-                            )
+                            val pct = downloadState.progressPercent
+                            if (pct != null) {
+                                LinearProgressIndicator(
+                                    progress = { pct / 100f },
+                                    color = VortexEmber,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                )
+                                Text(
+                                    text = "Downloading update… $pct% (${formatMb(downloadState.downloadedBytes)} / ${formatMb(downloadState.totalBytes)})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = VortexEmber
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    color = VortexEmber,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                )
+                                Text(
+                                    text = "Downloading update… ${formatMb(downloadState.downloadedBytes)}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = VortexEmber
+                                )
+                            }
+                        }
+                    }
+                    is UpdateDownloadState.NeedsInstallPermission -> {
+                        Surface(
+                            color = VortexEmber.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Security,
+                                    contentDescription = null,
+                                    tint = VortexEmber,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "Allow \"Install unknown apps\" for Vortex to install the downloaded update automatically.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
                     }
                     is UpdateDownloadState.Ready -> {
+                        val locationNote = if (downloadState.savedToDownloads) {
+                            "Ready to install (also saved in Downloads/Vortex/${downloadState.fileName})."
+                        } else {
+                            "Ready to install. Tap below if the system prompt did not appear."
+                        }
                         Text(
-                            text = "Saved to Downloads/Vortex/${downloadState.fileName}",
+                            text = locationNote,
                             style = MaterialTheme.typography.bodySmall,
                             color = VortexTeal
                         )
@@ -226,7 +277,11 @@ fun UpdateDialog(
                             .testTag("download_update_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Download,
+                            imageVector = when (downloadState) {
+                                is UpdateDownloadState.Ready,
+                                is UpdateDownloadState.NeedsInstallPermission -> Icons.Rounded.InstallMobile
+                                else -> Icons.Rounded.Download
+                            },
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -234,11 +289,27 @@ fun UpdateDialog(
                         Text(
                             text = when (downloadState) {
                                 is UpdateDownloadState.Downloading -> "Downloading…"
-                                is UpdateDownloadState.Ready -> "Install Update Again"
-                                else -> "Download Update"
+                                is UpdateDownloadState.NeedsInstallPermission -> "Allow & Install Update"
+                                is UpdateDownloadState.Ready -> "Install Update"
+                                is UpdateDownloadState.Error -> "Retry Download"
+                                UpdateDownloadState.Idle -> "Download & Install"
                             },
                             style = MaterialTheme.typography.labelLarge
                         )
+                    }
+
+                    if (downloadState is UpdateDownloadState.Error) {
+                        TextButton(
+                            onClick = onOpenDownloadPage,
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .testTag("open_update_link_button")
+                        ) {
+                            Text(
+                                text = "Open Download Link in Browser",
+                                color = VortexTeal
+                            )
+                        }
                     }
 
                     if (canDismiss) {
@@ -258,4 +329,10 @@ fun UpdateDialog(
             }
         }
     }
+}
+
+private fun formatMb(bytes: Long): String {
+    if (bytes <= 0L) return "0 MB"
+    val mb = bytes / (1024.0 * 1024.0)
+    return String.format(Locale.US, "%.1f MB", mb)
 }

@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.vortexbrowser.kqxmpz"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0.0"
+    versionCode = 8
+    versionName = "1.0.8"
 
     buildConfigField("String", "SUPABASE_URL", "\"https://twxdmzkwrntwipnambko.supabase.co\"")
     buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"sb_publishable_qRcbQcH9NJRnaXRyLKf7Lg_SZF95Ih3\"")

@@ -44,6 +44,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -57,6 +58,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.browser.ActiveScreen
 import com.example.browser.BrowserViewModel
@@ -116,6 +120,17 @@ fun VortexBrowserApp(
         viewModel.toastMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
         }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.onAppResumed()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // Handle fullscreen HTML5 video playback
@@ -230,6 +245,7 @@ fun VortexBrowserApp(
                 update = update,
                 downloadState = updateDownloadState,
                 onDownloadUpdate = viewModel::startOrRetryUpdate,
+                onOpenDownloadPage = viewModel::openUpdateDownloadPage,
                 onDismiss = viewModel::dismissUpdateDialog
             )
         }
@@ -412,6 +428,7 @@ fun VortexBrowserApp(
             update = update,
             downloadState = updateDownloadState,
             onDownloadUpdate = viewModel::startOrRetryUpdate,
+            onOpenDownloadPage = viewModel::openUpdateDownloadPage,
             onDismiss = viewModel::dismissUpdateDialog
         )
     }

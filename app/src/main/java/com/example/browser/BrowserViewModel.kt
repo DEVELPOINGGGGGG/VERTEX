@@ -757,14 +757,33 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun startOrRetryUpdate() {
         val info = updateManager.availableUpdate.value ?: return
-        val state = updateManager.downloadState.value
-        if (state is UpdateDownloadState.Ready) {
-            updateManager.launchApkInstaller(state.uri)
-            return
+        when (val state = updateManager.downloadState.value) {
+            is UpdateDownloadState.Ready -> {
+                updateManager.installOrRequestPermission(
+                    installUri = state.installUri,
+                    fileName = state.fileName,
+                    savedToDownloads = state.savedToDownloads
+                )
+            }
+            is UpdateDownloadState.NeedsInstallPermission -> {
+                updateManager.openInstallPermissionSettings()
+            }
+            is UpdateDownloadState.Downloading -> Unit
+            is UpdateDownloadState.Idle,
+            is UpdateDownloadState.Error -> {
+                viewModelScope.launch {
+                    updateManager.downloadAndOpenUpdate(info)
+                }
+            }
         }
-        viewModelScope.launch {
-            updateManager.downloadAndOpenUpdate(info)
-        }
+    }
+
+    fun onAppResumed() {
+        updateManager.resumePendingInstallIfPermitted()
+    }
+
+    fun openUpdateDownloadPage() {
+        updateManager.openExternalUpdateLink()
     }
 
     fun dismissUpdateDialog() {

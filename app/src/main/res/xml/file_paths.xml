@@ -9,4 +9,7 @@
     <cache-path
         name="temp_downloads"
         path="ytdlp_tmp/" />
+    <cache-path
+        name="apk_updates"
+        path="updates/" />
 </paths>
