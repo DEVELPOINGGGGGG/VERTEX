@@ -107,25 +107,20 @@ jobs:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/*.apk
 
-      - name: Update repository APK for Supabase OTA link
-        run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          cp -f app/build/outputs/apk/debug/app-debug.apk ./app-debug.apk
-          git add -f app-debug.apk
-          if git diff --staged --quiet; then
-            echo "app-debug.apk is already up to date, skipping commit."
-          else
-            git commit -m "chore: auto-update app-debug.apk to v${{ steps.version.outputs.name }} [skip ci]"
-            git pull --rebase origin main || true
-            git push origin HEAD:main
-          fi
-
       - name: Create or update GitHub Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "v${{ steps.version.outputs.name }}" app/build/outputs/apk/debug/app-debug.apk \
-            --title "Release v${{ steps.version.outputs.name }}" \
-            --notes "Automated GitHub Actions build for v${{ steps.version.outputs.name }} with permanent signing certificate." \
-            --clobber || true
+          TAG="v${{ steps.version.outputs.name }}"
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          cp -f "$APK_PATH" ./app-debug.apk
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" app-debug.apk --clobber
+          else
+            gh release create "$TAG" app-debug.apk \
+              --title "Release $TAG" \
+              --notes "Automated GitHub Actions build for $TAG with permanent signing certificate." \
+              --latest
+          fi
+          echo "Direct APK URL: https://github.com/${{ github.repository }}/releases/latest/download/app-debug.apk"
+

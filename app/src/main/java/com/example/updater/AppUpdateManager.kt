@@ -134,15 +134,18 @@ class AppUpdateManager(private val context: Context) {
                 }
 
                 // Resolve direct APK & release notes from GitHub Releases if repo is specified
-                if (githubRepo.isNotBlank() && apkUrl.isBlank()) {
+                // (Also migrate legacy raw/main/app-debug.apk links since GitHub rejects >100 MB git pushes)
+                val usesLegacyRawUrl = apkUrl.contains("/raw/main/app-debug.apk", ignoreCase = true)
+                if (githubRepo.isNotBlank() && (apkUrl.isBlank() || usesLegacyRawUrl)) {
+                    var resolvedApk = if (usesLegacyRawUrl) "" else apkUrl
                     val gh = fetchLatestGithubRelease(githubRepo)
                     if (gh != null) {
-                        if (apkUrl.isBlank()) apkUrl = gh.apkUrl
+                        if (resolvedApk.isBlank() && gh.apkUrl.isNotBlank()) resolvedApk = gh.apkUrl
                         if (whatsNew.isBlank()) whatsNew = gh.notes
                         if (githubPageUrl.isBlank()) githubPageUrl = gh.htmlUrl
                     }
-                    if (apkUrl.isBlank()) {
-                        apkUrl = "https://github.com/$githubRepo/raw/main/app-debug.apk"
+                    apkUrl = resolvedApk.ifBlank {
+                        "https://github.com/$githubRepo/releases/latest/download/app-debug.apk"
                     }
                 }
 
