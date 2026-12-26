@@ -312,19 +312,25 @@ object DefaultBlockRules {
         "/api/stats/ads",
         "/api/stats/atr",
         "/pagead/",
+        "/pagead/paralleladview",
+        "/pagead/viewthroughconversion",
         "/ptracking?",
         "/get_midroll_info",
         "/youtubei/v1/player/ad_break",
+        "/youtubei/v1/ad_break",
         "/generate_204?ad",
         "/pcs/activeview",
         "/pagead/interaction",
         "/pagead/adview",
         "/pagead/conversion",
+        "imasdk.googleapis.com",
         "doubleclick.net",
         "googlesyndication.com",
         "googleadservices.com",
         "&adformat=",
         "&ad_type=",
+        "&oad=",
+        "aclk?",
         "adunit=",
         "ctier=L",
         "/ad_data_204",
@@ -496,6 +502,19 @@ object DefaultBlockRules {
               }
               return origXhrOpen.apply(this, arguments);
             };
+
+            // Intercept sendBeacon for ad & tracking telemetry across ALL websites
+            if (navigator.sendBeacon) {
+              const origBeacon = navigator.sendBeacon.bind(navigator);
+              navigator.sendBeacon = function(url, data) {
+                const s = String(url || '');
+                if (AD_URL_RE.test(s) || /\/api\/stats\/ads|\/pagead\/|\/ptracking/i.test(s)) {
+                  if (window.VortexBridge) window.VortexBridge.onJsAdBlocked('beacon');
+                  return true;
+                }
+                return origBeacon(url, data);
+              };
+            }
           }
 
           // 3. Universal Cosmetic Filtering CSS for ALL Websites
@@ -627,11 +646,14 @@ object DefaultBlockRules {
                 return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
               }
               const response = await origFetch.apply(this, args);
-              if (IS_YT && YT_SHIELD && (reqUrl.includes('/youtubei/v1/player') || reqUrl.includes('/youtubei/v1/next'))) {
+              if (IS_YT && YT_SHIELD && (
+                  reqUrl.includes('/youtubei/v1/player') ||
+                  reqUrl.includes('/youtubei/v1/next')
+              )) {
                 try {
                   const cloned = response.clone();
                   const data = await cloned.json();
-                  pruneAds(data, 0);
+                  pruneAds(data);
                   const newHeaders = new Headers(response.headers);
                   newHeaders.delete('content-encoding');
                   newHeaders.delete('content-length');
@@ -646,10 +668,13 @@ object DefaultBlockRules {
             };
           }
 
-          // 5. YouTube Ad-Free & Native App Experience Engine
-          const AD_KEYS = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams', 'adBreakParams'];
-          function pruneAds(obj, depth) {
-            if (!obj || typeof obj !== 'object' || depth > 5) return obj;
+          // 5. YouTube Ad-Free Engine (player ads only — never mutate search/browse/title data)
+          const AD_KEYS = [
+            'adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams', 'adBreakParams',
+            'adBreakRenderer'
+          ];
+          function pruneAds(obj) {
+            if (!obj || typeof obj !== 'object') return obj;
             for (const k of AD_KEYS) {
               if (k in obj) {
                 if (Array.isArray(obj[k])) obj[k] = [];
@@ -657,12 +682,14 @@ object DefaultBlockRules {
               }
             }
             if (obj.playerResponse && typeof obj.playerResponse === 'object') {
-              pruneAds(obj.playerResponse, depth + 1);
+              pruneAds(obj.playerResponse);
             }
             if (obj.onResponseReceivedEndpoints && Array.isArray(obj.onResponseReceivedEndpoints)) {
               obj.onResponseReceivedEndpoints = obj.onResponseReceivedEndpoints.filter(ep => {
-                const s = JSON.stringify(ep || '');
-                return !s.includes('adSlotRenderer') && !s.includes('promotedSparkles');
+                try {
+                  const s = JSON.stringify(ep || '');
+                  return !s.includes('enforcementMessageViewModel');
+                } catch (e) { return true; }
               });
             }
             return obj;
@@ -673,7 +700,7 @@ object DefaultBlockRules {
               let _ytInitPlayer = window.ytInitialPlayerResponse;
               Object.defineProperty(window, 'ytInitialPlayerResponse', {
                 get: () => _ytInitPlayer,
-                set: (v) => { _ytInitPlayer = YT_SHIELD ? pruneAds(v, 0) : v; },
+                set: (v) => { _ytInitPlayer = YT_SHIELD ? pruneAds(v) : v; },
                 configurable: true
               });
             } catch (e) {}
@@ -682,7 +709,13 @@ object DefaultBlockRules {
               'ytm-promoted-sparkles-web-renderer,' +
               'ytm-promoted-sparkles-text-search-renderer,' +
               'ytm-promoted-video-renderer,' +
+              'ytm-promoted-item-renderer,' +
+              'ytm-sparkles-light-cta-button-renderer,' +
               'ytm-ad-slot-renderer,' +
+              'ad-slot-renderer,' +
+              'player-ads,' +
+              'feed-ad-metadata-view-model,' +
+              'ytm-ad-break-service-renderer,' +
               'ytm-in-feed-ad-layout-renderer,' +
               'ytm-companion-ad-renderer,' +
               'ytm-banner-promo-renderer,' +
@@ -693,6 +726,9 @@ object DefaultBlockRules {
               'ytm-app-promo-renderer,' +
               'ytm-upsell-dialog-renderer,' +
               'ytm-mealbar-promo-renderer,' +
+              'ytm-enforcement-message-view-model,' +
+              'ytm-rich-item-renderer:has(ytm-ad-slot-renderer),' +
+              'ytm-reel-video-renderer:has(ytm-ad-slot-renderer),' +
               'ytd-ad-slot-renderer,' +
               'ytd-in-feed-ad-layout-renderer,' +
               'ytd-promoted-sparkles-web-renderer,' +
@@ -700,9 +736,13 @@ object DefaultBlockRules {
               'ytd-banner-promo-renderer,' +
               'ytd-statement-banner-renderer,' +
               'ytd-player-legacy-desktop-watch-ads-renderer,' +
+              'tp-yt-paper-dialog:has(ytd-enforcement-message-view-model),' +
               '#masthead-ad,' +
               '.ytp-ad-module,' +
               '.ytp-ad-overlay-container,' +
+              '.ytp-ad-player-overlay-layout,' +
+              '.ytp-ad-preview-container,' +
+              '.ytp-ad-skip-button-slot,' +
               '.ytp-ad-message-container,' +
               '.ytp-ad-image-overlay,' +
               '.video-ads,' +
@@ -716,60 +756,13 @@ object DefaultBlockRules {
 
             const ytCss = ytAdCss + `
 
-              /* Full-width crisp YouTube mobile video player */
-              html, body {
-                max-width: 100vw !important;
-                overflow-x: hidden !important;
-              }
-              #player-container-id,
-              .player-container,
-              #movie_player,
-              .html5-video-player {
-                width: 100% !important;
-                max-width: 100vw !important;
-              }
-              #player-container-id .player-size,
-              .player-container .player-size {
-                width: 100% !important;
-                padding-bottom: 56.25% !important;
-              }
-              #movie_player video,
-              .html5-video-player video {
-                width: 100% !important;
-                height: 100% !important;
-                object-fit: contain !important;
-              }
-
-              /* Keep YouTube search autocomplete suggestions above feed without forcing closed lists open */
+              /* Keep YouTube search autocomplete suggestions above feed without altering native card layout */
               .sbdd_a,
               .sbsb_a,
               .searchbox-dropdown,
               ytm-searchbox-suggestions,
               .ytSearchboxComponentSuggestionsContainer {
                 z-index: 2147483630 !important;
-              }
-
-              /* Clean YouTube-app search spacing & prevent crammed/overlapping action icons */
-              ytm-search ytm-video-with-context-renderer,
-              ytm-search ytm-compact-video-renderer,
-              ytm-item-section-renderer ytm-video-with-context-renderer,
-              ytm-item-section-renderer ytm-compact-video-renderer {
-                display: block !important;
-                margin-bottom: 16px !important;
-                padding-bottom: 8px !important;
-              }
-              ytm-video-with-context-renderer .details,
-              ytm-compact-video-renderer .compact-media-item-metadata {
-                padding: 8px 12px 4px 12px !important;
-              }
-              ytm-video-with-context-renderer ytm-menu-renderer,
-              ytm-compact-video-renderer ytm-menu-renderer {
-                flex-shrink: 0 !important;
-                margin-left: 4px !important;
-              }
-              ytm-search ytm-media-item .media-item-thumbnail-container,
-              ytm-video-with-context-renderer .media-item-thumbnail-container {
-                width: 100% !important;
               }
 
               #vortex-yt-dl-btn {
@@ -803,25 +796,69 @@ object DefaultBlockRules {
             document.addEventListener('DOMContentLoaded', () => injectCss('vortex-yt-cosmetic', ytCss));
 
             if (YT_SHIELD) {
+              let vortexDidMute = false;
+              let lastAdSkipAt = 0;
+
+              function sweepSponsoredNodes() {
+                document.querySelectorAll(
+                  'ytm-ad-slot-renderer, ad-slot-renderer, ytm-promoted-video-renderer, ytm-promoted-sparkles-web-renderer, ytm-promoted-sparkles-text-search-renderer, ytm-in-feed-ad-layout-renderer, ytm-search-pyv-renderer, ytm-companion-ad-renderer, ytm-enforcement-message-view-model'
+                ).forEach(el => {
+                  const slot = el.closest('ytm-rich-item-renderer, ytm-reel-video-renderer') || el;
+                  slot.style.setProperty('display', 'none', 'important');
+                });
+                document.querySelectorAll('ytm-reel-video-renderer').forEach(reel => {
+                  if (reel.querySelector('ytm-ad-slot-renderer, ad-slot-renderer, .ad-badge, [aria-label*="Sponsored" i]')) {
+                    reel.style.setProperty('display', 'none', 'important');
+                  }
+                });
+                // Remove anti-adblock dialogs automatically
+                document.querySelectorAll('tp-yt-paper-dialog, ytm-confirm-dialog-renderer').forEach(dlg => {
+                  const txt = (dlg.innerText || '');
+                  if (/ad blocker|ad blockers are not allowed/i.test(txt)) {
+                    dlg.remove();
+                    const v = document.querySelector('video');
+                    if (v && v.paused) v.play().catch(() => {});
+                    if (window.VortexBridge) window.VortexBridge.onJsAdBlocked('anti-adblock-dismissed');
+                  }
+                });
+              }
+
               function checkAndSkipAds() {
                 const player = document.querySelector('#movie_player, .html5-video-player');
                 const video = document.querySelector('video');
-                if (player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'))) {
+                const adActive = !!(player && (
+                  player.classList.contains('ad-showing') ||
+                  player.classList.contains('ad-interrupting') ||
+                  player.querySelector('.ytp-ad-player-overlay-layout, .ytp-ad-preview-container, .ytp-ad-skip-button-slot')
+                ));
+
+                if (adActive) {
                   const skipBtn = document.querySelector(
-                    '.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, .videoAdUiSkipButton'
+                    '.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, .ytp-ad-skip-button-slot button, .videoAdUiSkipButton, button[aria-label*="Skip ad" i]'
                   );
                   if (skipBtn) skipBtn.click();
                   if (video) {
-                    video.muted = true;
-                    if (Number.isFinite(video.duration) && video.duration > 0) {
-                      video.currentTime = video.duration;
+                    if (!video.muted) {
+                      video.muted = true;
+                      vortexDidMute = true;
+                    }
+                    if (Number.isFinite(video.duration) && video.duration > 0.2) {
+                      video.currentTime = Math.max(0, video.duration - 0.05);
                     } else {
                       video.playbackRate = 16.0;
                     }
                   }
-                  if (window.VortexBridge) window.VortexBridge.onJsAdBlocked('yt-video-ad-skipped');
-                } else if (video && video.playbackRate > 4.0) {
-                  video.playbackRate = 1.0;
+                  const now = Date.now();
+                  if (now - lastAdSkipAt > 800) {
+                    lastAdSkipAt = now;
+                    if (window.VortexBridge) window.VortexBridge.onJsAdBlocked('yt-video-ad-skipped');
+                  }
+                } else if (video) {
+                  if (video.playbackRate > 4.0) video.playbackRate = 1.0;
+                  if (vortexDidMute) {
+                    video.muted = false;
+                    vortexDidMute = false;
+                  }
                 }
 
                 const confirmBtn = document.querySelector('ytm-confirm-dialog-renderer button, tp-yt-paper-dialog #confirm-button button');
@@ -829,15 +866,31 @@ object DefaultBlockRules {
                   confirmBtn.click();
                 }
               }
-              setInterval(checkAndSkipAds, 450);
 
-              setInterval(() => {
-                document.querySelectorAll('ytm-reel-video-renderer').forEach(reel => {
-                  if (reel.querySelector('ytm-ad-slot-renderer, .ad-badge, [aria-label*="Sponsored"]')) {
-                    reel.style.display = 'none';
+              window.__vortexForceSweepAds = function() {
+                injectCss('vortex-yt-cosmetic', ytCss);
+                sweepSponsoredNodes();
+                checkAndSkipAds();
+              };
+
+              setInterval(checkAndSkipAds, 150);
+              setInterval(sweepSponsoredNodes, 600);
+
+              let adObsScheduled = false;
+              const startYtObserver = () => {
+                if (!document.documentElement) return;
+                const ytObs = new MutationObserver(() => {
+                  checkAndSkipAds();
+                  if (!adObsScheduled) {
+                    adObsScheduled = true;
+                    setTimeout(() => { adObsScheduled = false; sweepSponsoredNodes(); }, 200);
                   }
                 });
-              }, 900);
+                ytObs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+                sweepSponsoredNodes();
+              };
+              if (document.documentElement) startYtObserver();
+              else document.addEventListener('DOMContentLoaded', startYtObserver);
             }
           }
 

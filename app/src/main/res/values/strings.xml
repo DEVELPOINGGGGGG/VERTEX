@@ -10,4 +10,6 @@
     <string name="shortcut_yt_long">Open YouTube Ad-Free</string>
     <string name="shortcut_downloads_short">Downloads</string>
     <string name="shortcut_downloads_long">Open MP4 Downloads</string>
+    <string name="yt_ad_skip_service_label">Vortex YouTube App Ad Skipper</string>
+    <string name="yt_ad_skip_service_description">Automatically taps Skip buttons and optionally mutes audio while ads play in the official YouTube app. Only reads com.google.android.youtube and never logs or sends screen data.</string>
 </resources>

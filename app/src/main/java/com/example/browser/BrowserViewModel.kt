@@ -428,6 +428,24 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         view.evaluateJavascript(script, null)
     }
 
+    fun forceBoostYoutubeAdBlock() {
+        viewModelScope.launch {
+            repo.preferences.setShieldsEnabled(true)
+            repo.preferences.setYoutubeAdBlock(true)
+            repo.preferences.setCosmeticFiltering(true)
+            adBlockEngine.reloadRules()
+            withContext(Dispatchers.Main) {
+                val wv = activeWebView()
+                val url = wv?.url.orEmpty()
+                if (wv != null) {
+                    injectShieldScript(wv, url)
+                    wv.evaluateJavascript("if (window.__vortexForceSweepAds) window.__vortexForceSweepAds();", null)
+                }
+            }
+            _toastMessage.tryEmit("YouTube AdBlocker boosted & active!")
+        }
+    }
+
     private fun emptyBlockedResponse(): WebResourceResponse =
         WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
 

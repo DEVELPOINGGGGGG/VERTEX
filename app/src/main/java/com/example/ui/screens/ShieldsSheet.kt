@@ -62,7 +62,8 @@ fun ShieldsSheet(
     onToggleBackgroundPlay: (Boolean) -> Unit,
     onToggleAutoPip: (Boolean) -> Unit,
     onToggleDesktop: (Boolean) -> Unit,
-    onOpenExtensions: () -> Unit
+    onOpenExtensions: () -> Unit,
+    onBoostAdBlock: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val pageBlocked = tab.adsBlocked + tab.trackersBlocked
@@ -165,6 +166,34 @@ fun ShieldsSheet(
                 }
             }
 
+            if (onBoostAdBlock != null) {
+                androidx.compose.material3.Button(
+                    onClick = {
+                        onBoostAdBlock()
+                        onDismiss()
+                    },
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = VortexEmber,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("boost_youtube_adblock_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shield,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "  Force Enable & Sweep YouTube Ads",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+
             ShieldToggleRow(
                 icon = Icons.Rounded.Block,
                 title = "All-Websites Ad & Popup Blocker",
@@ -214,6 +243,10 @@ fun ShieldsSheet(
                 checked = settings.desktopMode,
                 onCheckedChange = onToggleDesktop
             )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+            OfficialYoutubeAppSkipperCard()
 
             Spacer(modifier = Modifier.height(4.dp))
 

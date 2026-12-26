@@ -116,6 +116,7 @@ jobs:
           cp -f "$APK_PATH" ./app-debug.apk
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" app-debug.apk --clobber
+            gh release edit "$TAG" --latest --draft=false
           else
             gh release create "$TAG" app-debug.apk \
               --title "Release $TAG" \

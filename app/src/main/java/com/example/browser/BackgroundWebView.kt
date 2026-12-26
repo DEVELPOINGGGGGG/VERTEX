@@ -71,7 +71,7 @@ class BackgroundWebView(context: Context) : WebView(context) {
         }
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-            WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, true)
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false)
         }
     }
 

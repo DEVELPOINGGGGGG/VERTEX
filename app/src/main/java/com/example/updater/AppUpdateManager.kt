@@ -176,33 +176,61 @@ class AppUpdateManager(private val context: Context) {
     )
 
     private fun fetchLatestGithubRelease(repo: String): GithubReleaseInfo? {
+        val cleanRepo = repo.removePrefix("https://github.com/").trim('/')
+        // Try /releases/latest first
+        fetchReleaseFromEndpoint("https://api.github.com/repos/$cleanRepo/releases/latest")?.let {
+            if (it.apkUrl.isNotBlank()) return it
+        }
+        // Fallback: inspect recent releases (handles pre-releases or tags not marked Latest)
         return runCatching {
-            val cleanRepo = repo.removePrefix("https://github.com/").trim('/')
             val req = Request.Builder()
-                .url("https://api.github.com/repos/$cleanRepo/releases/latest")
+                .url("https://api.github.com/repos/$cleanRepo/releases?per_page=5")
                 .header("Accept", "application/vnd.github+json")
                 .header("User-Agent", "VortexBrowser/${BuildConfig.VERSION_NAME}")
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
-                val json = JSONObject(resp.body?.string().orEmpty())
-                val assets = json.optJSONArray("assets") ?: JSONArray()
-                var foundApk = ""
-                for (i in 0 until assets.length()) {
-                    val asset = assets.optJSONObject(i) ?: continue
-                    val name = asset.optString("name")
-                    if (name.endsWith(".apk", ignoreCase = true)) {
-                        foundApk = asset.optString("browser_download_url")
-                        break
-                    }
+                val list = JSONArray(resp.body?.string().orEmpty())
+                for (i in 0 until list.length()) {
+                    val release = list.optJSONObject(i) ?: continue
+                    val info = parseReleaseObject(release)
+                    if (info.apkUrl.isNotBlank()) return info
                 }
-                GithubReleaseInfo(
-                    apkUrl = foundApk,
-                    notes = json.optString("body").trim(),
-                    htmlUrl = json.optString("html_url").trim()
-                )
+                null
             }
         }.getOrNull()
+    }
+
+    private fun fetchReleaseFromEndpoint(url: String): GithubReleaseInfo? {
+        return runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "VortexBrowser/${BuildConfig.VERSION_NAME}")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                parseReleaseObject(JSONObject(resp.body?.string().orEmpty()))
+            }
+        }.getOrNull()
+    }
+
+    private fun parseReleaseObject(json: JSONObject): GithubReleaseInfo {
+        val assets = json.optJSONArray("assets") ?: JSONArray()
+        var foundApk = ""
+        for (i in 0 until assets.length()) {
+            val asset = assets.optJSONObject(i) ?: continue
+            val name = asset.optString("name")
+            if (name.endsWith(".apk", ignoreCase = true)) {
+                foundApk = asset.optString("browser_download_url")
+                break
+            }
+        }
+        return GithubReleaseInfo(
+            apkUrl = foundApk,
+            notes = json.optString("body").trim(),
+            htmlUrl = json.optString("html_url").trim()
+        )
     }
 
     suspend fun downloadAndOpenUpdate(info: AppUpdateInfo) = withContext(Dispatchers.IO) {
@@ -231,12 +259,48 @@ class AppUpdateManager(private val context: Context) {
         _downloadState.value = UpdateDownloadState.Downloading(progressPercent = null, downloadedBytes = 0L, totalBytes = -1L)
 
         try {
-            val req = Request.Builder()
-                .url(targetUrl)
-                .header("User-Agent", "VortexBrowser/${BuildConfig.VERSION_NAME}")
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) error("Server returned HTTP ${resp.code}")
+            val candidateUrls = linkedSetOf(targetUrl)
+            val ghRepo = extractGithubRepo(info.apkUrl).ifBlank { extractGithubRepo(info.githubUrl) }.ifBlank { DEFAULT_GITHUB_REPO }
+            candidateUrls.add("https://github.com/$ghRepo/releases/download/v${info.latestVersion}/app-debug.apk")
+
+            var activeResp: okhttp3.Response? = null
+            var lastCode = 0
+
+            // Try primary + tag fallback first
+            for (url in candidateUrls) {
+                val resp = executeDownloadRequest(url)
+                if (resp.isSuccessful) {
+                    activeResp = resp
+                    break
+                }
+                lastCode = resp.code
+                resp.close()
+            }
+
+            // If still 404, query GitHub Releases API to find any published .apk asset
+            if (activeResp == null && lastCode == 404) {
+                val discovered = fetchLatestGithubRelease(ghRepo)?.apkUrl.orEmpty()
+                if (discovered.isNotBlank() && discovered !in candidateUrls) {
+                    val resp = executeDownloadRequest(discovered)
+                    if (resp.isSuccessful) {
+                        activeResp = resp
+                    } else {
+                        lastCode = resp.code
+                        resp.close()
+                    }
+                }
+            }
+
+            if (activeResp == null) {
+                if (lastCode == 404) {
+                    error(
+                        "Release APK not found (HTTP 404). Make sure $ghRepo is Public and the GitHub Actions release for v${info.latestVersion} has finished."
+                    )
+                }
+                error("Server returned HTTP $lastCode")
+            }
+
+            activeResp.use { resp ->
                 val body = resp.body ?: error("Empty download response")
                 val total = body.contentLength()
                 var downloaded = 0L
@@ -293,6 +357,20 @@ class AppUpdateManager(private val context: Context) {
             val msg = e.message?.takeIf { it.isNotBlank() } ?: "Download failed"
             _downloadState.value = UpdateDownloadState.Error("$msg. Tap Retry or open in browser.")
         }
+    }
+
+    private fun executeDownloadRequest(url: String): okhttp3.Response {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "VortexBrowser/${BuildConfig.VERSION_NAME}")
+            .header("Accept", "application/vnd.android.package-archive, application/octet-stream, */*")
+            .build()
+        return client.newCall(req).execute()
+    }
+
+    private fun extractGithubRepo(url: String): String {
+        val regex = Regex("""github\.com/([^/]+/[^/]+)""", RegexOption.IGNORE_CASE)
+        return regex.find(url)?.groupValues?.getOrNull(1)?.removeSuffix(".git").orEmpty()
     }
 
     private fun isValidApkFile(file: File): Boolean {

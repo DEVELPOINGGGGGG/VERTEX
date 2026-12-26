@@ -116,6 +116,10 @@ fun ExtensionsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
+                OfficialYoutubeAppSkipperCard()
+            }
+
+            item {
                 Text(
                     text = "Installed Filter Extensions",
                     style = MaterialTheme.typography.titleSmall,

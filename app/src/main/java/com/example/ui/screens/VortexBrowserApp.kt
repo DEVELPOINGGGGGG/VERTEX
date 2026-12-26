@@ -216,11 +216,12 @@ fun VortexBrowserApp(
         return
     }
 
-    // Standalone Installed YouTube App Mode: NO URL bar, NO bottom bar, NO browser buttons
-    if (isStandaloneYoutubeMode) {
+    // Standalone Installed YouTube App Mode: NO URL bar, NO bottom bar, NO browser chrome — only a compact AdBlocker Shield pill
+    if (isStandaloneYoutubeMode && activeScreen == ActiveScreen.BROWSER) {
         BackHandler(enabled = activeTab.canGoBack) {
             viewModel.goBack()
         }
+        val ytBlockedCount = activeTab.adsBlocked + activeTab.trackersBlocked
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -251,9 +252,65 @@ fun VortexBrowserApp(
                     modifier = Modifier.fillMaxSize()
                 )
             }
+
+            // Compact floating AdBlocker Shield pill inside YouTube App mode
+            androidx.compose.material3.Surface(
+                onClick = { viewModel.setShieldsSheetVisible(true) },
+                color = Color(0xCC151821),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (settings.shieldsEnabled && settings.youtubeAdBlockEnabled) VortexEmber.copy(alpha = 0.7f)
+                    else Color.White.copy(alpha = 0.25f)
+                ),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 12.dp, bottom = 74.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shield,
+                        contentDescription = "YouTube AdBlocker Shields",
+                        tint = if (settings.shieldsEnabled && settings.youtubeAdBlockEnabled) VortexEmber else Color.Gray,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (settings.shieldsEnabled && settings.youtubeAdBlockEnabled) {
+                            if (ytBlockedCount > 0) "AdBlock $ytBlockedCount" else "AdBlock ON"
+                        } else "AdBlock OFF",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White
+                    )
+                }
+            }
+
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+        if (showShieldsSheet) {
+            ShieldsSheet(
+                tab = activeTab,
+                settings = settings,
+                onDismiss = { viewModel.setShieldsSheetVisible(false) },
+                onToggleShields = viewModel::toggleShields,
+                onToggleYoutubeAdBlock = viewModel::toggleYoutubeAdBlock,
+                onToggleCosmetic = viewModel::toggleCosmeticFiltering,
+                onToggleCookies = viewModel::toggleThirdPartyCookies,
+                onToggleBackgroundPlay = viewModel::toggleBackgroundPlay,
+                onToggleAutoPip = viewModel::toggleAutoPip,
+                onToggleDesktop = viewModel::toggleDesktopMode,
+                onOpenExtensions = {
+                    viewModel.setShieldsSheetVisible(false)
+                    viewModel.setScreen(ActiveScreen.EXTENSIONS)
+                },
+                onBoostAdBlock = viewModel::forceBoostYoutubeAdBlock
             )
         }
         downloadSheet?.let { sheetState ->
@@ -432,7 +489,8 @@ fun VortexBrowserApp(
             onToggleBackgroundPlay = viewModel::toggleBackgroundPlay,
             onToggleAutoPip = viewModel::toggleAutoPip,
             onToggleDesktop = viewModel::toggleDesktopMode,
-            onOpenExtensions = { viewModel.setScreen(ActiveScreen.EXTENSIONS) }
+            onOpenExtensions = { viewModel.setScreen(ActiveScreen.EXTENSIONS) },
+            onBoostAdBlock = viewModel::forceBoostYoutubeAdBlock
         )
     }
 
